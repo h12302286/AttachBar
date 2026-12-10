@@ -8,7 +8,7 @@ import AttachBarCore
 /// Tastenkürzel. Lässt sich jederzeit über das Menü wieder öffnen.
 @MainActor
 final class SetupController: ObservableObject {
-    enum Step: Int, CaseIterable { case welcome, permissions, model, learn, done }
+    enum Step: Int, CaseIterable { case welcome, permissions, model, connect, learn, done }
     enum Learn: Equatable { case idle, running(String), finished(StyleSummary), failed(String) }
 
     @Published var step = Step.welcome
@@ -17,6 +17,9 @@ final class SetupController: ObservableObject {
     @Published var hasMessageDBs = false
     @Published var calendar = false
     @Published var contacts = false
+    /// Konten, aus denen die Kalender-App Termine hat (iCloud, Google, Exchange …), nur lokal angezeigt.
+    @Published var calendarAccounts: [String] = []
+    @Published var chromeConnected = false
     @Published var keyDraft = ""
     @Published var hasKey = false
     @Published var learn = Learn.idle
@@ -45,6 +48,14 @@ final class SetupController: ObservableObject {
         diskAccess = im == .ok || wa == .ok
         calendar = EKEventStore.authorizationStatus(for: .event) == .fullAccess
         contacts = CNContactStore.authorizationStatus(for: .contacts) == .authorized
+        if calendar, step == .connect {
+            let names = Set(EKEventStore().calendars(for: .event).compactMap { c -> String? in
+                guard let s = c.source, s.sourceType != .birthdays, s.sourceType != .subscribed else { return nil }
+                return s.sourceType == .local ? "On my Mac" : s.title
+            })
+            calendarAccounts = names.sorted()
+        }
+        chromeConnected = !ExtensionBridge.shared.connectedBrowserPids.isEmpty
         hasKey = keyIsSet
     }
 
@@ -102,6 +113,7 @@ final class SetupController: ObservableObject {
     func next() {
         guard let n = Step(rawValue: step.rawValue + 1) else { finish(); return }
         withAnimation(.easeInOut(duration: 0.25)) { step = n }
+        if n == .connect { refresh() }
         if n == .learn { startLearning() }
     }
     func back() {
@@ -165,6 +177,7 @@ struct SetupView: View {
                 case .welcome: welcome
                 case .permissions: permissions
                 case .model: provider
+                case .connect: connect
                 case .learn: learnStep
                 case .done: done
                 }
@@ -309,7 +322,66 @@ struct SetupView: View {
         }
     }
 
-    // 4. Schreibstil lernen
+    // 4. Konten verbinden (alles optional)
+    private var connect: some View {
+        VStack(spacing: 0) {
+            title("link", "Connect your accounts", "All optional. The more AttachBar can see, the better its suggestions. You can do this later in Settings → Connections.")
+            ScrollView {
+                VStack(spacing: 10) {
+                    connectCard("calendar", "Calendar", done: model.calendar && !model.calendarAccounts.isEmpty) {
+                        Text("AttachBar reads the calendars of the macOS Calendar app, so suggested times are really free. Google, Outlook and Exchange calendars appear there once you add the account under System Settings → Internet Accounts (sign in, turn on Calendars).")
+                        if model.calendar {
+                            Text(model.calendarAccounts.isEmpty ? "No calendar accounts found yet."
+                                 : "Connected: " + model.calendarAccounts.joined(separator: ", "))
+                                .foregroundStyle(model.calendarAccounts.isEmpty ? Color.orange : Color.green)
+                        }
+                        HStack {
+                            if !model.calendar { Button("Allow calendar access") { model.requestCalendar() } }
+                            Button("Add Google or Outlook account …") {
+                                model.open("x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension")
+                            }
+                        }
+                    }
+                    connectCard("envelope", "Mail (Microsoft 365)", done: !GraphMail.accounts.isEmpty) {
+                        Text("Brings mails that wait for an answer into the Message Center and helps learn your style. Needs the Application (client) ID of an app registration in Microsoft Entra: portal.azure.com → App registrations → New registration, platform \"Mobile and desktop applications\" with redirect URI http://localhost.")
+                        MailAccountsRow()
+                    }
+                    connectCard("sparkle", "Claude app", done: ClaudeDesktopConfig.isConnected) {
+                        Text("Lets the Claude desktop app read open messages and your memory and draft replies in your tone.")
+                        ClaudeConnectorRow()
+                    }
+                    connectCard("puzzlepiece.extension", "Chrome extension", done: model.chromeConnected) {
+                        Text("Drops files from ⌥ Space straight into upload fields on web pages. In Chrome open chrome://extensions, turn on Developer mode, click \"Load unpacked\" and choose the folder AttachBar shows you.")
+                        Button("Show extension folder") {
+                            _ = NativeHostInstaller.install()
+                            NSWorkspace.shared.activateFileViewerSelecting([NativeHostInstaller.extensionFolder])
+                        }
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func connectCard<Content: View>(_ icon: String, _ name: String, done: Bool, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : icon)
+                .font(.system(size: 17)).foregroundStyle(done ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(name).font(.system(size: 13, weight: .semibold))
+                content()
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.primary.opacity(0.05)))
+    }
+
+    // 5. Schreibstil lernen
     private var learnStep: some View {
         VStack(spacing: 0) {
             title("waveform.and.person.filled", "Learning your style", "AttachBar reads your own sent messages, on this Mac, to write the way you do.")
@@ -349,7 +421,7 @@ struct SetupView: View {
         }
     }
 
-    // 5. Fertig
+    // 6. Fertig
     private var done: some View {
         VStack(spacing: 0) {
             title("checkmark.seal", "You're all set", "AttachBar lives in the menu bar. Try it in any text field.")

@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = CommandLine.arguments.firstIndex(of: "--setup-preview") {
             let n = i + 1 < CommandLine.arguments.count ? Int(CommandLine.arguments[i + 1]) ?? 0 : 0
             let m = SetupWindowController.shared.model
-            if n == 3 {
+            if n == SetupController.Step.learn.rawValue {
                 // Erfundenes Beispiel für Produktbilder
                 m.learn = .finished(StyleSummary(messages: 4812, conversations: 186, people: 41, lines: [
                     .init("globe", "You mostly write in English."),
