@@ -328,7 +328,7 @@ final class InboxController: ObservableObject {
             do {
                 raw = try await llm.complete(system: InboxPrompt.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
             } catch {
-                self.lastError = String("\(error)".prefix(160))
+                self.lastError = error.localizedDescription
                 NSLog("AttachBar replies failed: %@", "\(error)")
             }
             var parsed = raw.map { InboxPrompt.finish($0, conversation: c, tone: tone, myName: me) } ?? []
@@ -351,7 +351,9 @@ final class InboxController: ObservableObject {
                     self.lastError = "the model's answer could not be used"
                     NSLog("AttachBar replies empty after parsing (%d characters returned)", raw?.count ?? 0)
                 }
-                if self.selectedID == c.id { self.notice = "No suggestions received. Click ↻ to try again." }
+                if self.selectedID == c.id {
+                    self.notice = self.lastError.map { "No suggestions: \($0)" } ?? "No suggestions received. Click ↻ to try again."
+                }
                 return
             }
             self.failedAt[key] = nil

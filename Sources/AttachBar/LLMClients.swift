@@ -1,4 +1,5 @@
 import Foundation
+import AttachBarCore
 
 /// Ein Sprachmodell, das aus Text und Fundstellen kurze Vorschläge formuliert (JSON).
 protocol AssistantLLM: Sendable {
@@ -31,7 +32,7 @@ enum LLMError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .http(let code, let msg): return "HTTP \(code): \(msg)"
+        case .http(let code, let msg): return ProviderError.explain(code: code, message: msg) ?? "HTTP \(code): \(msg)"
         case .empty: return "empty response"
         case .refusal: return "refused"
         }
@@ -39,7 +40,7 @@ enum LLMError: LocalizedError {
 
     /// Falscher Schlüssel o. ä.: nicht ständig neu versuchen.
     var isFatal: Bool {
-        if case .http(let code, _) = self { return code == 400 || code == 401 || code == 403 }
+        if case .http(let code, _) = self { return code == 400 || code == 401 || code == 402 || code == 403 }
         return false
     }
 }

@@ -179,7 +179,9 @@ struct MenuPanel: View {
                 Text("AttachBar").font(.system(size: 14, weight: .semibold))
                 HStack(spacing: 5) {
                     Circle().fill(statusColor).frame(width: 7, height: 7)
-                    Text(statusLine).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(statusLine).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(statusLine)
                 }
             }
             Spacer(minLength: 8)
@@ -203,7 +205,9 @@ struct MenuPanel: View {
     }
 
     private var statusColor: Color {
-        settings.isPaused ? .gray : model.trusted ? .green : .orange
+        settings.isPaused ? .gray
+            : !model.trusted || model.status.hasPrefix("Error") || model.status.hasPrefix("No replies") || model.status == "No API key" ? .orange
+            : .green
     }
 
     private var permissionBanner: some View {

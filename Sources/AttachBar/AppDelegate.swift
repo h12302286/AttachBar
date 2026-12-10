@@ -97,6 +97,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { self?.rewriter.trigger() }
             } : nil
         }
+        if CommandLine.arguments.contains("--replies-debug") {
+            // Erfundener Chat: zeigt, ob und warum das Erzeugen von Antworten scheitert
+            Task { @MainActor in
+                let now = Date()
+                let c = Conversation(channel: .whatsapp, chatID: "debug", name: "Sam", isGroup: false, handle: "",
+                                     messages: [InboxMessage(id: "1", sender: "Me", text: "kommst du heute noch vorbei?", date: now.addingTimeInterval(-600), isFromMe: true),
+                                                InboxMessage(id: "2", sender: "Sam", text: "lass morgen bin grad beschäftigt", date: now, isFromMe: false)],
+                                     ownHistory: ["kommst du heute noch vorbei?", "alles klar bis später", "haha ja passt"])
+                let tone = ToneProfile.build(from: c.ownHistory)
+                let user = InboxPrompt.user(c, tone: tone, myName: "Me", agenda: "", availability: "", memory: "")
+                let studio: AssistantLLM? = self.settings.googleAPIKey.map { GeminiClient(apiKey: $0, model: GeminiClient.defaultModel, vertex: false) }
+                for (label, llm) in [("smart", self.assistant.makeSmartLLM()), ("fast", self.assistant.makeLLM()), ("ai-studio", studio)] {
+                    guard let llm else { print("\(label): none"); continue }
+                    let t = Date()
+                    do {
+                        let raw = try await llm.complete(system: InboxPrompt.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
+                        let n = InboxPrompt.finish(raw, conversation: c, tone: tone, myName: "Me").count
+                        print("\(label) \(llm.name): \(Int(Date().timeIntervalSince(t) * 1000)) ms, \(raw.count) chars, \(n) suggestions")
+                        if n == 0 { print(raw.prefix(600)) }
+                    } catch {
+                        print("\(label) \(llm.name) ERROR after \(Int(Date().timeIntervalSince(t) * 1000)) ms: \(error)")
+                    }
+                }
+                exit(0)
+            }
+        }
         if CommandLine.arguments.contains("--menu-preview") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.statusItem.showPanel() }
         }
