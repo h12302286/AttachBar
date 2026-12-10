@@ -35,6 +35,12 @@ final class AssistantController {
     private var replyBusy = false
     private var replies: [String: (signature: String, reply: String)] = [:]
     private var replyDismissed: Set<String> = []
+    /// Nachrichten, für die keine Antworten kamen: Karte nicht immer wieder öffnen.
+    private var replyFailed: [String: Date] = [:]
+    /// Fehlertext für die Statuszeile, wenn das Erzeugen fehlschlug.
+    var chatError: (() -> String?)?
+    /// Ist das Erzeugen für diesen Chat wirklich fehlgeschlagen (nicht nur noch nicht fertig)?
+    var chatFailed: ((String) -> Bool)?
     /// Mit esc geschlossene Antworten im offenen Chat (Fenster-Schlüssel, Nachricht): ⇥ im leeren Feld holt sie zurück.
     private var reopen: (key: String, signature: String, chat: String)?
     /// Chats, in denen die Antworten mit esc geschlossen wurden: dort öffnet sich nichts mehr von selbst, auch nicht
@@ -251,6 +257,7 @@ final class AssistantController {
             case .incoming(let m), .unknown(let m): signature = m
             }
             guard !replyDismissed.contains(signature) else { armReopen(key: key, signature: signature, chat: key); return }
+            if let t = replyFailed[signature], Date().timeIntervalSince(t) < 120 { return }
             if let prev = optionCache[key], prev.signature == signature {
                 showOptions(prev.items, name: prev.name, signature: signature, chat: prev.chat, ctx: ctx)
                 return
@@ -273,6 +280,11 @@ final class AssistantController {
                 }
                 guard let items, !items.isEmpty else {
                     if options?.signature == signature, options?.items.isEmpty == true { hide() }
+                    if chatFailed?(found.key) ?? true {
+                        replyFailed[signature] = Date()
+                        if replyFailed.count > 100 { replyFailed.removeAll() }
+                        state.status = "No replies: " + (chatError?() ?? "the model returned nothing")
+                    }
                     return
                 }
                 optionCache[key] = (signature, found.name, found.key, items)

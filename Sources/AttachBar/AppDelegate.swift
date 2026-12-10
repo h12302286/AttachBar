@@ -259,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await self?.inbox.controller.chatPeek(screen: screen, window: window)
         }
         assistant.chatWait = { [weak self] key in await self?.inbox.controller.chatWait(key: key) }
+        assistant.chatError = { [weak self] in self?.inbox.controller.lastError }
+        assistant.chatFailed = { [weak self] key in self?.inbox.controller.recentlyFailed(key) ?? false }
         // Chats: alle 5 s nachsehen, ob neue Nachrichten da sind, und Antworten schon vorab schreiben
         chatTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.inbox.controller.prepareChats() }

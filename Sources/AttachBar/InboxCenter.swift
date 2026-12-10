@@ -12,6 +12,10 @@ final class InboxController: ObservableObject {
     @Published var selectedID: String?
     @Published private(set) var suggestions: [String: [InboxPrompt.Suggestion]] = [:]
     @Published private(set) var loading: Set<String> = []
+    /// Chats, für die das Erzeugen zuletzt fehlschlug: nicht sofort wieder anfragen (sonst Schleife und Kosten).
+    private var failedAt: [String: Date] = [:]
+    /// Letzter Fehler beim Erzeugen (für die Statuszeile).
+    private(set) var lastError: String?
     @Published private(set) var tones: [String: ToneProfile] = [:]
     @Published var draft = ""
     @Published private(set) var pending: Pending?
@@ -231,13 +235,14 @@ final class InboxController: ObservableObject {
         }
         guard let c = match, !c.unanswered.isEmpty else { return nil }
         let key = Self.key(c)
+        if suggestions[key] == nil, recentlyFailed(key) { return nil }
         if suggestions[key] == nil { generate(c) }
         return (c.name, key, suggestions[key].flatMap { $0.isEmpty ? nil : $0 })
     }
 
-    /// Wartet (bis 15 s) auf die Antworten für einen Chat aus `chatPeek`.
+    /// Wartet (bis 45 s) auf die Antworten für einen Chat aus `chatPeek`.
     func chatWait(key: String) async -> [InboxPrompt.Suggestion]? {
-        for _ in 0..<75 {
+        for _ in 0..<225 {
             if let s = suggestions[key], !s.isEmpty { return s }
             if !loading.contains(key) { return nil }
             try? await Task.sleep(for: .milliseconds(200))
@@ -273,9 +278,14 @@ final class InboxController: ObservableObject {
 
     // MARK: Vorschläge
 
+    func recentlyFailed(_ key: String) -> Bool {
+        failedAt[key].map { Date().timeIntervalSince($0) < 120 } ?? false
+    }
+
     func generate(_ c: Conversation, force: Bool = false) {
         let key = Self.key(c)
         guard force || suggestions[key] == nil, !loading.contains(key) else { return }
+        guard force || !recentlyFailed(key) else { return }
         if DemoData.isOn, let canned = DemoData.suggestions[c.chatID] {
             loading.insert(key)
             Task {
@@ -287,7 +297,9 @@ final class InboxController: ObservableObject {
             return
         }
         guard let llm = assistant.makeSmartLLM() ?? assistant.makeLLM() else {
-            notice = "No model set up (Settings → Assistant)."
+            notice = "No model set up (Settings → AI model)."
+            failedAt[key] = Date()
+            lastError = "no AI model set up"
             return
         }
         loading.insert(key)
@@ -312,7 +324,13 @@ final class InboxController: ObservableObject {
         let me = NSFullUserName()
         Task {
             let user = InboxPrompt.user(c, tone: tone, myName: me, agenda: agenda, availability: availability, memory: memory)
-            let raw = try? await llm.complete(system: InboxPrompt.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
+            var raw: String?
+            do {
+                raw = try await llm.complete(system: InboxPrompt.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
+            } catch {
+                self.lastError = String("\(error)".prefix(160))
+                NSLog("AttachBar replies failed: %@", "\(error)")
+            }
             var parsed = raw.map { InboxPrompt.finish($0, conversation: c, tone: tone, myName: me) } ?? []
             // Antwort in der Sprache der Mail: falsche Sprache aussortieren, notfalls einmal neu anfragen
             if let lang = InboxPrompt.replyLanguage(c), !parsed.isEmpty {
@@ -328,9 +346,16 @@ final class InboxController: ObservableObject {
             parsed = parsed.filter { !Agenda.conflicts($0.text, context: question, events: events) }
             self.loading.remove(key)
             if parsed.isEmpty {
+                self.failedAt[key] = Date()
+                if raw != nil {
+                    self.lastError = "the model's answer could not be used"
+                    NSLog("AttachBar replies empty after parsing (%d characters returned)", raw?.count ?? 0)
+                }
                 if self.selectedID == c.id { self.notice = "No suggestions received. Click ↻ to try again." }
                 return
             }
+            self.failedAt[key] = nil
+            self.lastError = nil
             self.suggestions[key] = parsed
             if self.selectedID == c.id, self.draft.isEmpty { self.draft = parsed[0].text }
         }
