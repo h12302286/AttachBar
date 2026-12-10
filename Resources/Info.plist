@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>        <string>local.attachbar.AttachBar</string>
+    <key>CFBundleName</key>              <string>AttachBar</string>
+    <key>CFBundleDisplayName</key>       <string>AttachBar</string>
+    <key>CFBundleExecutable</key>        <string>AttachBar</string>
+    <key>CFBundlePackageType</key>       <string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key>           <string>1</string>
+    <key>LSMinimumSystemVersion</key>    <string>14.0</string>
+    <key>LSUIElement</key>               <true/>
+    <key>NSHighResolutionCapable</key>   <true/>
+    <key>CFBundleDevelopmentRegion</key> <string>en</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>AttachBar suggests matching events while you write (title, location, time). Events are only searched locally.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>AttachBar suggests matching events while you write (title, location, time). Events are only searched locally.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>AttachBar uses open reminders so that suggestions while you write know what is coming up. Nothing is stored or shared except with the language model you chose.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>AttachBar uses open reminders for relevant suggestions while you write.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>AttachBar reads the titles and addresses of your open tabs so suggestions can insert relevant links. Kept in memory only, nothing is stored.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>AttachBar suggests contact details (email, phone, company) when you type a name.</string>
+</dict>
+</plist>

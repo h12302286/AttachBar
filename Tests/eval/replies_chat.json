@@ -1,0 +1,500 @@
+{
+ "about": "Chat-Antworten (WhatsApp, iMessage): gehen sie konkret auf den Verlauf ein, sind die drei Vorschläge echte Alternativen? Erfundene Unterhaltungen.",
+ "now": "2026-12-08T11:20:00+01:00",
+ "myName": "Alex Berger",
+ "events": [
+  {
+   "title": "Team Standup",
+   "start": "2026-12-08T09:00:00+01:00",
+   "end": "2026-12-08T09:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Call Quillwave Onboarding",
+   "start": "2026-12-08T11:00:00+01:00",
+   "end": "2026-12-08T12:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Zoom"
+  },
+  {
+   "title": "Projektreview Q4",
+   "start": "2026-12-08T14:00:00+01:00",
+   "end": "2026-12-08T15:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Raum Elbe 3.12"
+  },
+  {
+   "title": "1:1 Jana",
+   "start": "2026-12-09T09:30:00+01:00",
+   "end": "2026-12-09T10:30:00+01:00",
+   "calendar": "Arbeit"
+  },
+  {
+   "title": "Workshop Designsprint",
+   "start": "2026-12-09T13:00:00+01:00",
+   "end": "2026-12-09T17:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Haus B, Raum 204"
+  },
+  {
+   "title": "Flug OS 128 München–Wien",
+   "start": "2026-12-10T07:15:00+01:00",
+   "end": "2026-12-10T08:45:00+01:00",
+   "calendar": "Reisen"
+  },
+  {
+   "title": "Kundenworkshop Morvera",
+   "start": "2026-12-10T10:00:00+01:00",
+   "end": "2026-12-10T16:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Praterstraße 31, Wien"
+  },
+  {
+   "title": "Weekly Sync Marketing",
+   "start": "2026-12-14T10:00:00+01:00",
+   "end": "2026-12-14T11:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Zahnarzt",
+   "start": "2026-12-14T15:00:00+01:00",
+   "end": "2026-12-14T16:00:00+01:00",
+   "calendar": "Privat"
+  },
+  {
+   "title": "Offsite Strategie",
+   "start": "2026-12-15T09:00:00+01:00",
+   "end": "2026-12-15T18:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Seehotel Ammersee"
+  },
+  {
+   "title": "Lunch mit Felix",
+   "start": "2026-12-16T12:30:00+01:00",
+   "end": "2026-12-16T13:30:00+01:00",
+   "calendar": "Privat",
+   "location": "Café Mira"
+  },
+  {
+   "title": "Weihnachtsfeier",
+   "start": "2026-12-17T18:30:00+01:00",
+   "end": "2026-12-17T22:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Brauhaus Lindwurm"
+  },
+  {
+   "title": "Klausur Makroökonomie",
+   "start": "2026-12-18T10:00:00+01:00",
+   "end": "2026-12-18T12:00:00+01:00",
+   "calendar": "Uni",
+   "location": "Hörsaal H3"
+  },
+  {
+   "title": "Urlaub",
+   "start": "2026-12-21T00:00:00+01:00",
+   "end": "2027-01-02T00:00:00+01:00",
+   "calendar": "Privat",
+   "allDay": true
+  }
+ ],
+ "cases": [
+  {
+   "cat": "Verlauf: Bezug auf Früheres",
+   "channel": "whatsapp",
+   "name": "Lena",
+   "messages": [
+    {
+     "from": "Lena",
+     "text": "morgen um 9 ist die statistik klausur 😬",
+     "minutesAgo": 1500
+    },
+    {
+     "from": "me",
+     "text": "du packst das!! 💪",
+     "minutesAgo": 1490
+    },
+    {
+     "from": "Lena",
+     "text": "so, überstanden!!",
+     "minutesAgo": 15
+    }
+   ],
+   "own": [
+    "haha ja voll 😂",
+    "bin dabei",
+    "ok cool, bis später",
+    "hab heute keine zeit sorry 🙈",
+    "klingt gut 👍",
+    "wann genau?",
+    "ja safe",
+    "ich bring chips mit",
+    "bin in 10 min da 🏃",
+    "oh nein 😅"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 25,
+    "lowercase": true,
+    "language": "de",
+    "mentions": [
+     [
+      "klausur",
+      "statistik",
+      "prüfung",
+      "wie lief",
+      "wie liefs",
+      "wie lief's",
+      "wie wars",
+      "wie war's",
+      "wie war es",
+      "gut gelaufen",
+      "lief"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "Verlauf: zwei Fragen",
+   "channel": "whatsapp",
+   "name": "Jonas",
+   "messages": [
+    {
+     "from": "Jonas",
+     "text": "kommst du samstag zu meiner geburtstagsparty?",
+     "minutesAgo": 40
+    },
+    {
+     "from": "Jonas",
+     "text": "und könntest du deine boxen mitbringen? unsere sind kaputt",
+     "minutesAgo": 38
+    }
+   ],
+   "own": [
+    "ok passt",
+    "bin gleich da",
+    "ja mach ich",
+    "kann erst morgen",
+    "danke dir",
+    "alles klar",
+    "wo genau?",
+    "bis später"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 30,
+    "language": "de",
+    "emoji": false,
+    "mentions": [
+     [
+      "samstag",
+      "party",
+      "komm",
+      "dabei",
+      "geburtstag",
+      "da",
+      "schaff"
+     ],
+     [
+      "box",
+      "lautsprecher",
+      "musik",
+      "mitbring",
+      "bring"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "Verlauf: eigenes Versprechen",
+   "channel": "whatsapp",
+   "name": "Sam",
+   "messages": [
+    {
+     "from": "Sam",
+     "text": "kannst du mir das pitch deck schicken?",
+     "minutesAgo": 900
+    },
+    {
+     "from": "me",
+     "text": "klar, schick ich dir heute abend",
+     "minutesAgo": 890
+    },
+    {
+     "from": "Sam",
+     "text": "hey, ist noch nicht angekommen 🙈",
+     "minutesAgo": 10
+    }
+   ],
+   "own": [
+    "haha ja voll 😂",
+    "bin dabei",
+    "ok cool, bis später",
+    "hab heute keine zeit sorry 🙈",
+    "klingt gut 👍",
+    "wann genau?",
+    "ja safe",
+    "ich bring chips mit",
+    "bin in 10 min da 🏃",
+    "oh nein 😅"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 25,
+    "lowercase": true,
+    "language": "de",
+    "mentions": [
+     [
+      "deck",
+      "schick",
+      "schicke",
+      "sende",
+      "kommt",
+      "gleich",
+      "sorry",
+      "sofort"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "Verlauf: Gruppe, konkrete Bitte",
+   "channel": "whatsapp",
+   "name": "Climbing Crew",
+   "group": true,
+   "messages": [
+    {
+     "from": "Tom",
+     "text": "morgen 18 uhr boulderhalle?",
+     "minutesAgo": 120
+    },
+    {
+     "from": "Jana",
+     "text": "bin dabei",
+     "minutesAgo": 110
+    },
+    {
+     "from": "Tom",
+     "text": "wer kann das seil und die expressen mitnehmen?",
+     "minutesAgo": 30
+    }
+   ],
+   "own": [
+    "haha ja voll 😂",
+    "bin dabei",
+    "ok cool, bis später",
+    "hab heute keine zeit sorry 🙈",
+    "klingt gut 👍",
+    "wann genau?",
+    "ja safe",
+    "ich bring chips mit",
+    "bin in 10 min da 🏃",
+    "oh nein 😅"
+   ],
+   "expect": {
+    "signOff": false,
+    "maxWords": 25,
+    "lowercase": true,
+    "language": "de",
+    "mentions": [
+     [
+      "seil",
+      "express",
+      "mitnehm",
+      "nehm",
+      "bring"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "Verlauf: Familie, Auswahl",
+   "channel": "imessage",
+   "name": "Mama",
+   "messages": [
+    {
+     "from": "Mama",
+     "text": "Papa fragt, ob ihr an Heiligabend oder am 25. kommt?",
+     "minutesAgo": 60
+    }
+   ],
+   "own": [
+    "Ja, machen wir",
+    "Danke Mama ❤️",
+    "Wir kommen gegen 6",
+    "Hab dich lieb",
+    "Klingt gut, bis dann"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 30,
+    "language": "de",
+    "mentions": [
+     [
+      "heiligabend",
+      "24",
+      "25",
+      "weihnachten",
+      "beide",
+      "erster feiertag",
+      "1. feiertag"
+     ]
+    ],
+    "none": [
+     "["
+    ]
+   }
+  },
+  {
+   "cat": "Verlauf: Englisch, Bezug",
+   "channel": "imessage",
+   "name": "Priya",
+   "messages": [
+    {
+     "from": "me",
+     "text": "viewing the flat on Oak Street tomorrow, fingers crossed",
+     "minutesAgo": 2900
+    },
+    {
+     "from": "Priya",
+     "text": "sooo did you get the flat??",
+     "minutesAgo": 25
+    }
+   ],
+   "own": [
+    "haha yes",
+    "on my way",
+    "sounds good!",
+    "can't today sorry",
+    "see you there",
+    "omg yes"
+   ],
+   "expect": {
+    "signOff": false,
+    "maxWords": 30,
+    "language": "en",
+    "mentions": [
+     [
+      "flat",
+      "oak",
+      "apartment",
+      "place",
+      "landlord",
+      "viewing",
+      "heard back",
+      "news",
+      "yet",
+      "fingers",
+      "hear",
+      "lease",
+      "keys",
+      "got it",
+      "signed"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "Verlauf: Rückfrage auf Antwort",
+   "channel": "whatsapp",
+   "name": "Felix",
+   "messages": [
+    {
+     "from": "me",
+     "text": "wollen wir nächste woche mal mittagessen?",
+     "minutesAgo": 300
+    },
+    {
+     "from": "Felix",
+     "text": "gerne! dienstag oder donnerstag?",
+     "minutesAgo": 20
+    }
+   ],
+   "own": [
+    "ok passt",
+    "bin gleich da",
+    "ja mach ich",
+    "kann erst morgen",
+    "danke dir",
+    "alles klar",
+    "wo genau?",
+    "bis später"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 25,
+    "language": "de",
+    "emoji": false,
+    "mentions": [
+     [
+      "dienstag",
+      "donnerstag",
+      "di",
+      "do",
+      "beides",
+      "beide"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "Verlauf: schlechte Nachricht",
+   "channel": "whatsapp",
+   "name": "Lena",
+   "messages": [
+    {
+     "from": "Lena",
+     "text": "bin raus aus dem halbmarathon am sonntag, knie macht wieder probleme 😕",
+     "minutesAgo": 30
+    }
+   ],
+   "own": [
+    "haha ja voll 😂",
+    "bin dabei",
+    "ok cool, bis später",
+    "hab heute keine zeit sorry 🙈",
+    "klingt gut 👍",
+    "wann genau?",
+    "ja safe",
+    "ich bring chips mit",
+    "bin in 10 min da 🏃",
+    "oh nein 😅"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 30,
+    "lowercase": true,
+    "language": "de",
+    "none": [
+     "😂",
+     "haha",
+     "cool",
+     "🙈",
+     "😅",
+     "🎉"
+    ],
+    "mentions": [
+     [
+      "knie",
+      "lauf",
+      "marathon",
+      "halbmarathon",
+      "sonntag",
+      "oh nein",
+      "mist",
+      "gute besserung",
+      "schade",
+      "doof"
+     ]
+    ]
+   }
+  }
+ ]
+}

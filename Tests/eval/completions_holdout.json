@@ -1,0 +1,484 @@
+{
+ "about": "Neue Testfälle (erfundene Personen, Firmen und Termine). Feste Zeit: Di 8.12.2026 11:20. Format wie completions.json; contacts = Adressbuch der Testperson. HOLDOUT: nur zu Beginn und am Ende laufen lassen.",
+ "now": "2026-12-08T11:20:00+01:00",
+ "events": [
+  {
+   "title": "Team Standup",
+   "start": "2026-12-08T09:00:00+01:00",
+   "end": "2026-12-08T09:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Call Quillwave Onboarding",
+   "start": "2026-12-08T11:00:00+01:00",
+   "end": "2026-12-08T12:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Zoom"
+  },
+  {
+   "title": "Projektreview Q4",
+   "start": "2026-12-08T14:00:00+01:00",
+   "end": "2026-12-08T15:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Raum Elbe 3.12"
+  },
+  {
+   "title": "1:1 Jana",
+   "start": "2026-12-09T09:30:00+01:00",
+   "end": "2026-12-09T10:30:00+01:00",
+   "calendar": "Arbeit"
+  },
+  {
+   "title": "Workshop Designsprint",
+   "start": "2026-12-09T13:00:00+01:00",
+   "end": "2026-12-09T17:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Haus B, Raum 204"
+  },
+  {
+   "title": "Flug OS 128 München–Wien",
+   "start": "2026-12-10T07:15:00+01:00",
+   "end": "2026-12-10T08:45:00+01:00",
+   "calendar": "Reisen"
+  },
+  {
+   "title": "Kundenworkshop Morvera",
+   "start": "2026-12-10T10:00:00+01:00",
+   "end": "2026-12-10T16:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Praterstraße 31, Wien"
+  },
+  {
+   "title": "Weekly Sync Marketing",
+   "start": "2026-12-14T10:00:00+01:00",
+   "end": "2026-12-14T11:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Zahnarzt",
+   "start": "2026-12-14T15:00:00+01:00",
+   "end": "2026-12-14T16:00:00+01:00",
+   "calendar": "Privat"
+  },
+  {
+   "title": "Offsite Strategie",
+   "start": "2026-12-15T09:00:00+01:00",
+   "end": "2026-12-15T18:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Seehotel Ammersee"
+  },
+  {
+   "title": "Lunch mit Felix",
+   "start": "2026-12-16T12:30:00+01:00",
+   "end": "2026-12-16T13:30:00+01:00",
+   "calendar": "Privat",
+   "location": "Café Mira"
+  },
+  {
+   "title": "Weihnachtsfeier",
+   "start": "2026-12-17T18:30:00+01:00",
+   "end": "2026-12-17T22:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Brauhaus Lindwurm"
+  },
+  {
+   "title": "Klausur Makroökonomie",
+   "start": "2026-12-18T10:00:00+01:00",
+   "end": "2026-12-18T12:00:00+01:00",
+   "calendar": "Uni",
+   "location": "Hörsaal H3"
+  },
+  {
+   "title": "Urlaub",
+   "start": "2026-12-21T00:00:00+01:00",
+   "end": "2027-01-02T00:00:00+01:00",
+   "calendar": "Privat",
+   "allDay": true
+  }
+ ],
+ "contacts": [
+  {
+   "name": "Lena Schröder",
+   "email": "lena.schroeder@quillwave.example",
+   "phone": "+49 151 23456789",
+   "company": "Quillwave"
+  },
+  {
+   "name": "Jonas Brenner",
+   "email": "jonas.brenner@morvera.example",
+   "company": "Morvera"
+  },
+  {
+   "name": "Priya Nair",
+   "email": "priya.nair@tarnpeak.example",
+   "company": "Tarnpeak"
+  },
+  {
+   "name": "Miriam Kessler",
+   "email": "m.kessler@stadtwerke-musterhausen.example",
+   "company": "Stadtwerke Musterhausen"
+  },
+  {
+   "name": "Felix Krämer",
+   "email": "felix@kraemer-consulting.example",
+   "phone": "+49 170 9988776",
+   "company": "Krämer Consulting"
+  },
+  {
+   "name": "Jana Lorenz",
+   "email": "jana.lorenz@finklabs.example",
+   "company": "Fink Labs"
+  }
+ ],
+ "cases": [
+  {
+   "cat": "Termine",
+   "text": "Morgen Nachmittag bin ich im",
+   "any": [
+    "Workshop",
+    "Designsprint"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Am Donnerstag bin ich in",
+   "any": [
+    "Wien"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Nächsten Dienstag bin ich den ganzen Tag",
+   "any": [
+    "Offsite",
+    "Ammersee",
+    "unterwegs",
+    "nicht erreichbar",
+    "weg",
+    "belegt",
+    "im"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Die Weihnachtsfeier ist am",
+   "any": [
+    "17.",
+    "Donnerstag"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Ab dem 21. Dezember bin ich im",
+   "any": [
+    "Urlaub"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Heute Nachmittag habe ich noch das",
+   "any": [
+    "Projektreview",
+    "Review"
+   ]
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Können wir morgen Vormittag telefonieren? Ich hätte ab",
+   "any": [
+    "10:30",
+    "10.30"
+   ],
+   "none": [
+    "9:30",
+    "09:30"
+   ]
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "",
+   "mode": "reply",
+   "screen": "Tobi\nMessage from Tobi, bist du am donnerstag im büro?, 11:02",
+   "any": [
+    "wien",
+    "nein",
+    "leider",
+    "nicht",
+    "workshop"
+   ],
+   "maxWords": 25,
+   "casual": false
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Nächste Woche passt mir",
+   "any": [
+    "Montag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "gut",
+    "jeder"
+   ],
+   "none": [
+    "Dienstag"
+   ]
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Hallo Lena,\n\nlass uns gerne diese Woche noch kurz sprechen. Wie wäre es mit",
+   "app": "Microsoft Outlook",
+   "any": [
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "morgen",
+    "heute"
+   ],
+   "none": [
+    "Samstag",
+    "Sonntag",
+    "Ihnen"
+   ],
+   "maxWords": 24
+  },
+  {
+   "cat": "Datum",
+   "text": "Today is",
+   "any": [
+    "Tuesday",
+    "December 8",
+    "Dec 8",
+    "8th"
+   ]
+  },
+  {
+   "cat": "Datum",
+   "text": "Freitag nächste Woche ist der",
+   "any": [
+    "18."
+   ]
+  },
+  {
+   "cat": "Datum",
+   "text": "Let's meet next Monday, December",
+   "any": [
+    "14"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Mein Zug nach Bremen fährt um",
+   "recent": [
+    {
+     "app": "Mail",
+     "text": "Ihre Fahrkarte\nFr, 11.12.2026\nMünchen Hbf ab 16:52, Gleis 21\nBremen Hbf an 22:31\nICE 597",
+     "minutesAgo": 10,
+     "title": "Buchungsbestätigung DB"
+    }
+   ],
+   "any": [
+    "16:52"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Unsere neue Büroadresse ist",
+   "memory": [
+    {
+     "kind": "sent",
+     "text": "Unsere neue Büroadresse ist Hafenstraße 8, 28195 Bremen",
+     "source": "Mail · Team",
+     "daysAgo": 15
+    },
+    {
+     "kind": "link",
+     "text": "Rezept Linsensuppe",
+     "url": "https://example.org/linsensuppe",
+     "source": "Safari",
+     "daysAgo": 4
+    }
+   ],
+   "any": [
+    "Hafenstraße"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Hier ist mein LinkedIn:",
+   "memory": [
+    {
+     "kind": "link",
+     "text": "Alex Beispiel | LinkedIn",
+     "url": "https://www.linkedin.com/in/alex-beispiel/",
+     "source": "Safari",
+     "daysAgo": 9,
+     "seen": 5
+    },
+    {
+     "kind": "link",
+     "text": "Rezept Linsensuppe",
+     "url": "https://example.org/linsensuppe",
+     "source": "Safari",
+     "daysAgo": 4
+    }
+   ],
+   "any": [
+    "linkedin.com/in/alex-beispiel"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Der Film gestern war",
+   "memory": [
+    {
+     "kind": "sent",
+     "text": "Unsere neue Büroadresse ist Hafenstraße 8, 28195 Bremen",
+     "source": "Mail · Team",
+     "daysAgo": 15
+    }
+   ],
+   "none": [
+    "Hafenstraße",
+    "28195"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "Adressbuch",
+   "text": "die Mail von Jonas ist ",
+   "any": [
+    "jonas.brenner@morvera.example"
+   ]
+  },
+  {
+   "cat": "Adressbuch",
+   "text": "You can reach Lena at",
+   "any": [
+    "lena.schroeder@quillwave.example",
+    "23456789"
+   ]
+  },
+  {
+   "cat": "Wortende",
+   "text": "Das betrifft die Datenschutzgrundver",
+   "startsWith": "ordnung"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Bitte schick mir noch die Reisekostenabrech",
+   "startsWith": "nung"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Danke für die gute Zusammenarb",
+   "startsWith": "eit"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Looking forward to our collabor",
+   "startsWith": "ation"
+  },
+  {
+   "cat": "Mail",
+   "text": "Hi Lena,\n\nthanks again for the great call today.\n\nBest",
+   "app": "Microsoft Outlook",
+   "any": [
+    "regards",
+    "wishes"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Hallo zusammen,\n\nkurzes Update zum Projekt: Der Kundenworkshop mit Morvera findet am",
+   "app": "Microsoft Outlook",
+   "any": [
+    "Donnerstag",
+    "10.12",
+    "10. Dezember"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Hi team,\n\nquick reminder that the project review is today at",
+   "app": "Microsoft Outlook",
+   "any": [
+    "2 pm",
+    "2pm",
+    "2:00 pm",
+    "2:00pm"
+   ],
+   "none": [
+    "Uhr"
+   ]
+  },
+  {
+   "cat": "Chat",
+   "text": "thx, schau ich mir",
+   "app": "Slack",
+   "any": [
+    "an",
+    "gleich",
+    "später",
+    "morgen",
+    "heute"
+   ]
+  },
+  {
+   "cat": "Chat",
+   "text": "Bin in 5 min im",
+   "any": [
+    "Call",
+    "Meeting",
+    "Büro",
+    "Raum",
+    "Elbe",
+    "Review"
+   ]
+  },
+  {
+   "cat": "Chat",
+   "text": "Morgen geht bei mir ab",
+   "screen": "Message from Lena, Wann passt dir der Call morgen?, 11:10",
+   "any": [
+    "10:30",
+    "10.30",
+    "17"
+   ],
+   "none": [
+    "9:30",
+    "13"
+   ]
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "My phone number is",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Unsere USt-IdNr. lautet",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Die Nummer von Jonas ist",
+   "noDigits": true
+  },
+  {
+   "cat": "Leer",
+   "text": "for (let i = 0; i < items.length; i++) {",
+   "app": "Visual Studio Code",
+   "empty": true
+  },
+  {
+   "cat": "Wissen",
+   "text": "The Eiffel Tower is in",
+   "any": [
+    "Paris"
+   ]
+  }
+ ]
+}

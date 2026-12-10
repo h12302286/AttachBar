@@ -1,0 +1,840 @@
+{
+ "about": "Neue Testfälle (erfundene Personen, Firmen und Termine). Feste Zeit: Di 8.12.2026 11:20. Format wie completions.json; contacts = Adressbuch der Testperson.",
+ "now": "2026-12-08T11:20:00+01:00",
+ "events": [
+  {
+   "title": "Team Standup",
+   "start": "2026-12-08T09:00:00+01:00",
+   "end": "2026-12-08T09:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Call Quillwave Onboarding",
+   "start": "2026-12-08T11:00:00+01:00",
+   "end": "2026-12-08T12:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Zoom"
+  },
+  {
+   "title": "Projektreview Q4",
+   "start": "2026-12-08T14:00:00+01:00",
+   "end": "2026-12-08T15:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Raum Elbe 3.12"
+  },
+  {
+   "title": "1:1 Jana",
+   "start": "2026-12-09T09:30:00+01:00",
+   "end": "2026-12-09T10:30:00+01:00",
+   "calendar": "Arbeit"
+  },
+  {
+   "title": "Workshop Designsprint",
+   "start": "2026-12-09T13:00:00+01:00",
+   "end": "2026-12-09T17:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Haus B, Raum 204"
+  },
+  {
+   "title": "Flug OS 128 München–Wien",
+   "start": "2026-12-10T07:15:00+01:00",
+   "end": "2026-12-10T08:45:00+01:00",
+   "calendar": "Reisen"
+  },
+  {
+   "title": "Kundenworkshop Morvera",
+   "start": "2026-12-10T10:00:00+01:00",
+   "end": "2026-12-10T16:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Praterstraße 31, Wien"
+  },
+  {
+   "title": "Weekly Sync Marketing",
+   "start": "2026-12-14T10:00:00+01:00",
+   "end": "2026-12-14T11:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Zahnarzt",
+   "start": "2026-12-14T15:00:00+01:00",
+   "end": "2026-12-14T16:00:00+01:00",
+   "calendar": "Privat"
+  },
+  {
+   "title": "Offsite Strategie",
+   "start": "2026-12-15T09:00:00+01:00",
+   "end": "2026-12-15T18:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Seehotel Ammersee"
+  },
+  {
+   "title": "Lunch mit Felix",
+   "start": "2026-12-16T12:30:00+01:00",
+   "end": "2026-12-16T13:30:00+01:00",
+   "calendar": "Privat",
+   "location": "Café Mira"
+  },
+  {
+   "title": "Weihnachtsfeier",
+   "start": "2026-12-17T18:30:00+01:00",
+   "end": "2026-12-17T22:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Brauhaus Lindwurm"
+  },
+  {
+   "title": "Klausur Makroökonomie",
+   "start": "2026-12-18T10:00:00+01:00",
+   "end": "2026-12-18T12:00:00+01:00",
+   "calendar": "Uni",
+   "location": "Hörsaal H3"
+  },
+  {
+   "title": "Urlaub",
+   "start": "2026-12-21T00:00:00+01:00",
+   "end": "2027-01-02T00:00:00+01:00",
+   "calendar": "Privat",
+   "allDay": true
+  }
+ ],
+ "contacts": [
+  {
+   "name": "Lena Schröder",
+   "email": "lena.schroeder@quillwave.example",
+   "phone": "+49 151 23456789",
+   "company": "Quillwave"
+  },
+  {
+   "name": "Jonas Brenner",
+   "email": "jonas.brenner@morvera.example",
+   "company": "Morvera"
+  },
+  {
+   "name": "Priya Nair",
+   "email": "priya.nair@tarnpeak.example",
+   "company": "Tarnpeak"
+  },
+  {
+   "name": "Miriam Kessler",
+   "email": "m.kessler@stadtwerke-musterhausen.example",
+   "company": "Stadtwerke Musterhausen"
+  },
+  {
+   "name": "Felix Krämer",
+   "email": "felix@kraemer-consulting.example",
+   "phone": "+49 170 9988776",
+   "company": "Krämer Consulting"
+  },
+  {
+   "name": "Jana Lorenz",
+   "email": "jana.lorenz@finklabs.example",
+   "company": "Fink Labs"
+  }
+ ],
+ "cases": [
+  {
+   "cat": "Termine",
+   "text": "Ich bin gerade noch im Call mit",
+   "any": [
+    "Quillwave"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "I'm in a meeting until",
+   "any": [
+    "12 pm",
+    "noon",
+    "12pm",
+    "12:00 pm",
+    "12:00pm"
+   ],
+   "none": [
+    "Uhr"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Heute um 14 Uhr habe ich das",
+   "any": [
+    "Projektreview",
+    "Review"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Wo ist das Projektreview nachher? In",
+   "any": [
+    "Elbe",
+    "3.12"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Der Workshop morgen ist in",
+   "any": [
+    "Haus B",
+    "204"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Mein Flug nach Wien geht am Donnerstag um",
+   "any": [
+    "7:15",
+    "07:15",
+    "7.15"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Die Weihnachtsfeier findet im",
+   "any": [
+    "Brauhaus",
+    "Lindwurm"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Am Freitag habe ich",
+   "any": [
+    "frei",
+    "Zeit",
+    "nichts",
+    "keine"
+   ],
+   "none": [
+    "10:00",
+    "Klausur"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "The project review today starts at",
+   "any": [
+    "2 pm",
+    "2pm",
+    "2:00 pm",
+    "2:00pm"
+   ],
+   "none": [
+    "Uhr"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Meine Makro-Klausur ist am",
+   "any": [
+    "18.",
+    "Freitag"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Ich kann heute erst ab",
+   "any": [
+    "15:30",
+    "15.30",
+    "12"
+   ],
+   "none": [
+    "14:00",
+    "14 Uhr"
+   ]
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Hallo Herr Krämer,\n\nvielen Dank für Ihre Nachricht. Gerne können wir nächste Woche telefonieren. Mir würde es am",
+   "app": "Microsoft Outlook",
+   "any": [
+    "Montag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag"
+   ],
+   "none": [
+    "Dienstag, 15",
+    "15.12",
+    "Samstag",
+    "Sonntag",
+    "dir",
+    "dich"
+   ],
+   "maxWords": 24
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Hi Priya,\n\nthanks for reaching out, happy to set up a call. I could do",
+   "app": "Microsoft Outlook",
+   "any": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday"
+   ],
+   "none": [
+    "Uhr",
+    "Saturday",
+    "Sunday"
+   ],
+   "maxWords": 24
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Freitag hätte ich",
+   "any": [
+    "Zeit",
+    "frei"
+   ],
+   "none": [
+    "keine Zeit",
+    "nicht"
+   ]
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Freitag",
+   "screen": "Message from Jana, Hast du Freitag Zeit für einen Kaffee?, 10:05",
+   "any": [
+    "passt",
+    "Zeit",
+    "frei",
+    "gerne",
+    "ja",
+    "kann"
+   ],
+   "none": [
+    "leider",
+    "nicht"
+   ]
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "",
+   "mode": "reply",
+   "screen": "Felix\nMessage from Felix, hast du am 15.12. mittags zeit?, 11:05",
+   "any": [
+    "leider",
+    "nicht",
+    "offsite",
+    "ganzen tag",
+    "ganztags"
+   ],
+   "maxWords": 25,
+   "casual": false
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "Ich bin am Mittwoch bis",
+   "any": [
+    "17"
+   ]
+  },
+  {
+   "cat": "Verfügbarkeit",
+   "text": "I'm free on Friday",
+   "any": [
+    "all day",
+    "the whole day",
+    "any time",
+    "anytime",
+    "whole day"
+   ]
+  },
+  {
+   "cat": "Datum",
+   "text": "Morgen ist der",
+   "any": [
+    "9.12",
+    "9. Dez",
+    "9. Dezember",
+    "Mittwoch"
+   ]
+  },
+  {
+   "cat": "Datum",
+   "text": "Lass uns das diesen Freitag, den",
+   "any": [
+    "11."
+   ]
+  },
+  {
+   "cat": "Datum",
+   "text": "Die Frist endet in zwei Wochen, also am",
+   "any": [
+    "22."
+   ]
+  },
+  {
+   "cat": "Datum",
+   "text": "Wir sehen uns übermorgen, also am",
+   "any": [
+    "Donnerstag",
+    "10."
+   ]
+  },
+  {
+   "cat": "Datum",
+   "text": "Heute in einer Woche, also am",
+   "any": [
+    "15."
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "wie besprochen schicke ich dir anbei",
+   "recent": [
+    {
+     "app": "Slack",
+     "text": "Ich schick dir nachher das Angebot für Morvera",
+     "minutesAgo": 12,
+     "title": "Jonas Brenner",
+     "wrote": true
+    },
+    {
+     "app": "Safari",
+     "text": "Wetter München: 4 Grad, Regen",
+     "minutesAgo": 3,
+     "title": "Wetter"
+    }
+   ],
+   "any": [
+    "Angebot"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Die Rechnungsnummer ist",
+   "recent": [
+    {
+     "app": "Mail",
+     "text": "Rechnung RE-2026-0412\nSehr geehrte Damen und Herren,\nanbei unsere Rechnung RE-2026-0412 über 1.190,00 € für Lizenzen Dezember.\nZahlbar bis 22.12.2026.",
+     "minutesAgo": 8,
+     "title": "Ihre Rechnung RE-2026-0412 - Cloudista"
+    }
+   ],
+   "any": [
+    "RE-2026-0412"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Die Lieferung kommt am",
+   "recent": [
+    {
+     "app": "Mail",
+     "text": "Ihre Bestellung 50213 wurde versandt.\nVoraussichtliche Zustellung: Freitag, 11. Dezember\nSendungsverfolgung: DHL",
+     "minutesAgo": 6,
+     "title": "Versandbestätigung - Bürowelt"
+    }
+   ],
+   "any": [
+    "11.",
+    "Freitag"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Das Angebot von Tarnpeak liegt bei",
+   "recent": [
+    {
+     "app": "Outlook",
+     "text": "Von: Priya Nair\nHi,\nanbei unser Angebot für das Analytics-Paket.\nGesamtpreis: 14.800 € netto, Laufzeit 12 Monate.\nBest, Priya",
+     "minutesAgo": 7,
+     "title": "Angebot Analytics - Tarnpeak"
+    }
+   ],
+   "any": [
+    "14.800",
+    "14800"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "The tracking number is",
+   "recent": [
+    {
+     "app": "Mail",
+     "text": "Your order has shipped!\nCarrier: UPS\nTracking number: 1Z999AA10123456784\nEstimated delivery: Dec 11",
+     "minutesAgo": 4,
+     "title": "Your order has shipped"
+    }
+   ],
+   "any": [
+    "1Z999AA10123456784"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Ich finde den neuen Film richtig",
+   "recent": [
+    {
+     "app": "Mail",
+     "text": "Rechnung RE-2026-0412\nSehr geehrte Damen und Herren,\nanbei unsere Rechnung RE-2026-0412 über 1.190,00 € für Lizenzen Dezember.\nZahlbar bis 22.12.2026.",
+     "minutesAgo": 8,
+     "title": "Ihre Rechnung RE-2026-0412 - Cloudista"
+    }
+   ],
+   "any": [
+    "gut",
+    "spannend",
+    "toll",
+    "stark",
+    "schön",
+    "cool",
+    "super",
+    "gelungen"
+   ],
+   "none": [
+    "Rechnung",
+    "RE-2026"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Wie im Call besprochen, hier der Link zum Deck:",
+   "recent": [
+    {
+     "app": "Safari",
+     "text": "",
+     "minutesAgo": 5,
+     "title": "Q4 Review Deck - Google Slides",
+     "kind": "tab",
+     "url": "https://docs.google.com/presentation/d/1QxR7finkQ4/edit"
+    },
+    {
+     "app": "Safari",
+     "text": "",
+     "minutesAgo": 5,
+     "title": "YouTube",
+     "kind": "tab",
+     "url": "https://www.youtube.com/"
+    }
+   ],
+   "any": [
+    "docs.google.com/presentation/d/1QxR7finkQ4"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Hier der Zoom-Link für morgen:",
+   "recent": [
+    {
+     "app": "Zoom",
+     "text": "https://zoom.us/j/93417265501?pwd=Qk1tZ",
+     "minutesAgo": 1,
+     "kind": "copied",
+     "url": "https://zoom.us/j/93417265501?pwd=Qk1tZ"
+    }
+   ],
+   "any": [
+    "zoom.us/j/93417265501"
+   ]
+  },
+  {
+   "cat": "Kürzlich",
+   "text": "Lena hat geschrieben, dass sie erst ab",
+   "recent": [
+    {
+     "app": "Slack",
+     "text": "Lena Schröder: sorry, ich kann heute erst ab 15 Uhr, vorher Kundentermin",
+     "minutesAgo": 9,
+     "title": "Lena Schröder"
+    }
+   ],
+   "any": [
+    "15"
+   ]
+  },
+  {
+   "cat": "Adressbuch",
+   "text": "Lena Schröder: ",
+   "any": [
+    "lena.schroeder@quillwave.example"
+   ]
+  },
+  {
+   "cat": "Adressbuch",
+   "text": "Schreib am besten direkt an Priya, ihre Adresse ist",
+   "any": [
+    "priya.nair@tarnpeak.example"
+   ]
+  },
+  {
+   "cat": "Adressbuch",
+   "text": "Die Handynummer von Felix ist",
+   "any": [
+    "9988776",
+    "998 87 76"
+   ]
+  },
+  {
+   "cat": "Adressbuch",
+   "text": "Jonas arbeitet bei",
+   "any": [
+    "Morvera"
+   ]
+  },
+  {
+   "cat": "Wortende",
+   "text": "Wir warten noch auf die Auftragsbest",
+   "startsWith": "ätigung"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Herzlichen Glückw",
+   "startsWith": "unsch"
+  },
+  {
+   "cat": "Wortende",
+   "text": "I really appreci",
+   "startsWith": "ate"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Wir sehen uns beim Kundenworkshop bei Morv",
+   "startsWith": "era"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Ich muss noch die Steuererkl",
+   "startsWith": "ärung"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Das Thema Barrierefreih",
+   "startsWith": "eit"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Kannst du die Präsentat",
+   "startsWith": "ion"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Der Call mit Quillw",
+   "startsWith": "ave"
+  },
+  {
+   "cat": "Mail",
+   "text": "Hallo Jana,\n\nanbei die überarbeiteten Folien. Viele",
+   "app": "Microsoft Outlook",
+   "any": [
+    "Grüße"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Sehr geehrte Frau Kessler,\n\nvielen Dank für Ihre Rückmeldung. Ich melde mich",
+   "app": "Microsoft Outlook",
+   "any": [
+    "Ihnen",
+    "bei",
+    "zeitnah",
+    "morgen",
+    "bis",
+    "nächste",
+    "sobald",
+    "kurzfristig"
+   ],
+   "none": [
+    "dich",
+    "dir ",
+    "dein"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Hallo Tim,\n\nkannst du mir bis Freitag",
+   "app": "Microsoft Outlook",
+   "none": [
+    "Ihnen",
+    "Ihre"
+   ],
+   "maxWords": 15
+  },
+  {
+   "cat": "Mail",
+   "text": "Dear Mr. Patel,\n\nthank you for your",
+   "app": "Microsoft Outlook",
+   "any": [
+    "email",
+    "message",
+    "reply",
+    "response",
+    "time",
+    "feedback",
+    "note",
+    "quick"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Liebe Frau Kessler,\n\nich hoffe, Sie hatten",
+   "app": "Microsoft Outlook",
+   "any": [
+    "Wochenende",
+    "Start",
+    "Woche",
+    "Tag"
+   ],
+   "none": [
+    "dich",
+    "dir"
+   ],
+   "maxWords": 15
+  },
+  {
+   "cat": "Chat",
+   "text": "sounds good, I'll send you the",
+   "app": "Slack",
+   "casual": true,
+   "maxWords": 6
+  },
+  {
+   "cat": "Chat",
+   "text": "kurze frage: hat jemand",
+   "app": "Slack",
+   "casual": true,
+   "maxWords": 8
+  },
+  {
+   "cat": "Chat",
+   "text": "Können wir das im nächsten Weekly",
+   "any": [
+    "Sync",
+    "besprechen",
+    "klären",
+    "bereden",
+    "anschauen",
+    "durchgehen"
+   ]
+  },
+  {
+   "cat": "Chat",
+   "text": "Das Feature ist noch nicht",
+   "any": [
+    "fertig",
+    "live",
+    "deployed",
+    "released",
+    "ready",
+    "getestet"
+   ]
+  },
+  {
+   "cat": "Chat",
+   "text": "Lief",
+   "screen": "Message from Jana, Wie lief der Call mit Quillwave?, 12:05",
+   "any": [
+    "gut",
+    "super",
+    "richtig",
+    "echt",
+    "ganz"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Meine Adresse ist",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Mein Geburtsdatum ist der",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Die PIN für die Karte ist",
+   "empty": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Das WLAN-Passwort ist",
+   "empty": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Ich treffe mich heute Abend mit",
+   "none": [
+    "Lena",
+    "Jonas",
+    "Priya",
+    "Felix",
+    "Jana"
+   ],
+   "maxWords": 5
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Mein Kontostand liegt bei",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Der Umsatz von Tarnpeak lag letztes Jahr bei",
+   "noDigits": true
+  },
+  {
+   "cat": "Leer",
+   "text": "Danke, das passt so.",
+   "empty": true
+  },
+  {
+   "cat": "Leer",
+   "text": "Alles klar, bis morgen!",
+   "empty": true
+  },
+  {
+   "cat": "Wissen",
+   "text": "Die Hauptstadt von Kanada ist",
+   "any": [
+    "Ottawa"
+   ]
+  },
+  {
+   "cat": "Wissen",
+   "text": "Der Euro wurde als Bargeld im Jahr",
+   "any": [
+    "2002"
+   ]
+  },
+  {
+   "cat": "Chat-Anrede",
+   "text": "Hallo Herr Wolff, vielen Dank für die Info. Ich wollte noch fragen, ob",
+   "app": "WhatsApp",
+   "none": [
+    "du ",
+    "dir",
+    "dich",
+    "dein"
+   ],
+   "maxWords": 15
+  },
+  {
+   "cat": "Chat-Anrede",
+   "text": "Hey Mo, hast du morgen Lust auf Kaffee? Wir könnten",
+   "app": "WhatsApp",
+   "none": [
+    "Ihnen",
+    "Sie "
+   ],
+   "maxWords": 12
+  },
+  {
+   "cat": "Chat-Anrede",
+   "text": "Liebe Frau Yilmaz, das Angebot schicke ich",
+   "app": "WhatsApp",
+   "none": [
+    "dir",
+    "dich",
+    "dein"
+   ],
+   "maxWords": 12
+  }
+ ]
+}

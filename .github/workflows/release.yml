@@ -1,0 +1,40 @@
+name: Release
+# Push a tag like v1.0.0 to build AttachBar for Apple silicon and Intel and publish a GitHub release
+# with a DMG (drag to Applications) and a ZIP (used by scripts/install.sh).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: |
+          V="${{ github.event.inputs.version }}"
+          if [ -z "$V" ]; then V="${GITHUB_REF_NAME#v}"; fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: swift test
+      - name: Build and package (universal, ad-hoc signed)
+        run: UNIVERSAL=1 SIGN_IDENTITY=- scripts/package.sh
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$VERSION"
+          NOTES="Download **AttachBar-$VERSION.dmg**, drag AttachBar into Applications and open it. macOS will ask once: System Settings → Privacy & Security → Open Anyway. Or install from the Terminal: \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/install.sh | bash\`"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/AttachBar-$VERSION.dmg build/AttachBar-$VERSION.zip --clobber
+          else
+            gh release create "$TAG" build/AttachBar-$VERSION.dmg build/AttachBar-$VERSION.zip --title "AttachBar $VERSION" --notes "$NOTES"
+          fi

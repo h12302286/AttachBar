@@ -1,0 +1,354 @@
+{
+ "about": "Antwortvorschläge der Nachrichten-Zentrale: Ton-Prüfung mit erfundenen Unterhaltungen. own = eigene frühere Nachrichten an diese Person (bei Mails ohne Verlauf: allgemeine eigene Mails). Feste Zeit: Di 8.12.2026 11:20. HOLDOUT.",
+ "now": "2026-12-08T11:20:00+01:00",
+ "myName": "Alex Berger",
+ "events": [
+  {
+   "title": "Team Standup",
+   "start": "2026-12-08T09:00:00+01:00",
+   "end": "2026-12-08T09:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Call Quillwave Onboarding",
+   "start": "2026-12-08T11:00:00+01:00",
+   "end": "2026-12-08T12:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Zoom"
+  },
+  {
+   "title": "Projektreview Q4",
+   "start": "2026-12-08T14:00:00+01:00",
+   "end": "2026-12-08T15:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Raum Elbe 3.12"
+  },
+  {
+   "title": "1:1 Jana",
+   "start": "2026-12-09T09:30:00+01:00",
+   "end": "2026-12-09T10:30:00+01:00",
+   "calendar": "Arbeit"
+  },
+  {
+   "title": "Workshop Designsprint",
+   "start": "2026-12-09T13:00:00+01:00",
+   "end": "2026-12-09T17:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Haus B, Raum 204"
+  },
+  {
+   "title": "Flug OS 128 München–Wien",
+   "start": "2026-12-10T07:15:00+01:00",
+   "end": "2026-12-10T08:45:00+01:00",
+   "calendar": "Reisen"
+  },
+  {
+   "title": "Kundenworkshop Morvera",
+   "start": "2026-12-10T10:00:00+01:00",
+   "end": "2026-12-10T16:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Praterstraße 31, Wien"
+  },
+  {
+   "title": "Weekly Sync Marketing",
+   "start": "2026-12-14T10:00:00+01:00",
+   "end": "2026-12-14T11:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Zahnarzt",
+   "start": "2026-12-14T15:00:00+01:00",
+   "end": "2026-12-14T16:00:00+01:00",
+   "calendar": "Privat"
+  },
+  {
+   "title": "Offsite Strategie",
+   "start": "2026-12-15T09:00:00+01:00",
+   "end": "2026-12-15T18:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Seehotel Ammersee"
+  },
+  {
+   "title": "Lunch mit Felix",
+   "start": "2026-12-16T12:30:00+01:00",
+   "end": "2026-12-16T13:30:00+01:00",
+   "calendar": "Privat",
+   "location": "Café Mira"
+  },
+  {
+   "title": "Weihnachtsfeier",
+   "start": "2026-12-17T18:30:00+01:00",
+   "end": "2026-12-17T22:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Brauhaus Lindwurm"
+  },
+  {
+   "title": "Klausur Makroökonomie",
+   "start": "2026-12-18T10:00:00+01:00",
+   "end": "2026-12-18T12:00:00+01:00",
+   "calendar": "Uni",
+   "location": "Hörsaal H3"
+  },
+  {
+   "title": "Urlaub",
+   "start": "2026-12-21T00:00:00+01:00",
+   "end": "2027-01-02T00:00:00+01:00",
+   "calendar": "Privat",
+   "allDay": true
+  }
+ ],
+ "cases": [
+  {
+   "cat": "WhatsApp Freund",
+   "channel": "whatsapp",
+   "name": "Mo",
+   "messages": [
+    {
+     "from": "me",
+     "text": "bin dabei",
+     "minutesAgo": 300
+    },
+    {
+     "from": "Mo",
+     "text": "alter wie war das date gestern?? erzähl!!",
+     "minutesAgo": 15
+    }
+   ],
+   "own": [
+    "haha ja voll 😂",
+    "bin dabei",
+    "ok cool, bis später",
+    "hab heute keine zeit sorry 🙈",
+    "klingt gut 👍",
+    "wann genau?",
+    "ja safe",
+    "lol same 😂",
+    "ich bring chips mit",
+    "bin in 10 min da 🏃"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 25,
+    "lowercase": true,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "WhatsApp Freund EN",
+   "channel": "whatsapp",
+   "name": "Sam",
+   "messages": [
+    {
+     "from": "Sam",
+     "text": "yo are you coming to the party tonight?",
+     "minutesAgo": 25
+    }
+   ],
+   "own": [
+    "haha yes",
+    "omw 🏃",
+    "can't tonight sorry 😅",
+    "lol that's wild",
+    "sure, what time?",
+    "sounds good 👍",
+    "see u there",
+    "nah i'm tired haha"
+   ],
+   "expect": {
+    "signOff": false,
+    "maxWords": 20,
+    "emoji": true,
+    "lowercase": true,
+    "language": "en"
+   }
+  },
+  {
+   "cat": "Familie Gruppe",
+   "channel": "whatsapp",
+   "name": "Familie",
+   "messages": [
+    {
+     "from": "Mama",
+     "text": "Wer bringt an Heiligabend den Nachtisch mit? 🎄",
+     "minutesAgo": 40
+    },
+    {
+     "from": "Papa",
+     "text": "Ich nicht, ich mache den Braten 😄",
+     "minutesAgo": 35
+    }
+   ],
+   "own": [
+    "Ich komme am 23. abends an ❤️",
+    "Klar, mache ich!",
+    "Hab euch lieb 😘",
+    "Bin gut angekommen 👍",
+    "Danke euch, war schön!",
+    "Ich bringe Wein mit 🍷"
+   ],
+   "expect": {
+    "address": "du",
+    "greeting": false,
+    "signOff": false,
+    "maxWords": 25,
+    "emoji": true,
+    "lowercase": false,
+    "language": "de"
+   },
+   "group": true
+  },
+  {
+   "cat": "Partner",
+   "channel": "imessage",
+   "name": "Kim",
+   "messages": [
+    {
+     "from": "Kim",
+     "text": "kommst du heute später?",
+     "minutesAgo": 10
+    }
+   ],
+   "own": [
+    "ja so um 7 ❤️",
+    "bin unterwegs",
+    "hab dich lieb ❤️",
+    "soll ich was mitbringen?",
+    "ok 😘",
+    "komme gleich"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 15,
+    "emoji": true,
+    "lowercase": true,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "Mail EN business",
+   "channel": "mail",
+   "name": "Priya Nair",
+   "messages": [
+    {
+     "from": "Priya Nair",
+     "text": "Hi Alex,\n\nthanks for the call last week. Could you send me the updated pricing and let me know if a kickoff in January works for your team?\n\nBest,\nPriya",
+     "minutesAgo": 90
+    }
+   ],
+   "own": [
+    "Hi Priya,\n\nthanks for the update. I'll review the proposal and get back to you by Friday.\n\nBest regards,\nAlex",
+    "Hi Priya,\n\ngreat to hear from you. Attached is the contract draft.\n\nBest regards,\nAlex",
+    "Hi Priya,\n\ncould we move our call to Thursday?\n\nBest regards,\nAlex"
+   ],
+   "expect": {
+    "greeting": true,
+    "signOff": true,
+    "minWords": 12,
+    "maxWords": 120,
+    "emoji": false,
+    "lowercase": false,
+    "language": "en",
+    "none": [
+     "Dear"
+    ]
+   },
+   "subject": "Pricing and kickoff"
+  },
+  {
+   "cat": "Mail Sie Vorname",
+   "channel": "mail",
+   "name": "Felix Krämer",
+   "messages": [
+    {
+     "from": "Felix Krämer",
+     "text": "Hallo Herr Berger,\n\nwann hätten Sie nächste Woche Zeit für ein kurzes Telefonat zum Projekt?\n\nViele Grüße\nFelix Krämer",
+     "minutesAgo": 45
+    }
+   ],
+   "own": [
+    "Hallo Herr Krämer,\n\ndanke für Ihre Nachricht. Das passt mir gut.\n\nViele Grüße\nAlex Berger",
+    "Hallo Herr Krämer,\n\nanbei die Unterlagen, die wir besprochen hatten.\n\nViele Grüße\nAlex Berger",
+    "Hallo Herr Krämer,\n\nkönnten Sie mir das Angebot noch einmal schicken?\n\nViele Grüße\nAlex Berger"
+   ],
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "minWords": 8,
+    "maxWords": 100,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de",
+    "none": [
+     "Sehr geehrter"
+    ]
+   },
+   "subject": "Telefonat Projekt"
+  },
+  {
+   "cat": "Mail kurz ohne Gruß",
+   "channel": "mail",
+   "name": "Tom Vogel",
+   "messages": [
+    {
+     "from": "Tom Vogel",
+     "text": "Hi Alex, passt dir der Entwurf so oder soll ich noch was ändern? Tom",
+     "minutesAgo": 30
+    }
+   ],
+   "own": [
+    "Passt, danke!\nAlex",
+    "Bitte noch die Zahlen auf Seite 3 anpassen.\nAlex",
+    "Sieht gut aus.\nAlex",
+    "Gerne, bis morgen.\nAlex"
+   ],
+   "expect": {
+    "address": "du",
+    "greeting": false,
+    "maxWords": 25,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de",
+    "none": [
+     "Liebe Grüße",
+     "Mit freundlichen"
+    ]
+   },
+   "subject": "Entwurf"
+  },
+  {
+   "cat": "Uni Sekretariat",
+   "channel": "mail",
+   "name": "Prüfungsamt",
+   "messages": [
+    {
+     "from": "Prüfungsamt",
+     "text": "Sehr geehrte Studierende,\n\nbitte bestätigen Sie bis zum 15.12. Ihre Anmeldung zur Klausur Makroökonomie.\n\nMit freundlichen Grüßen\nIhr Prüfungsamt",
+     "minutesAgo": 300
+    }
+   ],
+   "own": [
+    "Sehr geehrte Damen und Herren,\n\nhiermit bestätige ich meine Anmeldung.\n\nMit freundlichen Grüßen\nAlex Berger",
+    "Sehr geehrte Damen und Herren,\n\nkönnten Sie mir bitte eine Immatrikulationsbescheinigung schicken?\n\nMit freundlichen Grüßen\nAlex Berger"
+   ],
+   "expect": {
+    "greeting": true,
+    "signOff": true,
+    "minWords": 8,
+    "maxWords": 100,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de",
+    "none": [
+     "Hallo zusammen",
+     "LG"
+    ]
+   },
+   "subject": "Anmeldung Klausur"
+  }
+ ]
+}

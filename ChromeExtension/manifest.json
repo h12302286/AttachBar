@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "AttachBar",
+  "version": "0.3.0",
+  "description": "Inserts files from the AttachBar quick picker (⌥ Space) directly into web pages.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxP2LU1kUDA5h/ADd12XdswYUM/E1X2w9x4M08vWvfydz4Gr/hQJ7Uw+6NAVU5F4Hg0gtDh/bFifmLIsyjUb7KVXrFbMZSZw1JpjrP+4HFili8yls//bh1AMnSLqBGBEoWkdrZFiXJV6ikqQTVsqPas/qQj9EF05QA95dGAEJIebERwk+7PXONkkbm890FKWlR1cHN+dAg5yfExIBpic+ZXNrB+mSzIcLnMLBozMipWyYmC+ZdplWiQjGU3mTsOQm8cRscBBV2FXT1h4EFJ7pJkBGj45sSK5grodBBQWLlKC95/T9/dvVmb5a6gqALabWQjytxclhuFKMEJ1gPW55SwIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "exclude_matches": [
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_title": "AttachBar",
+    "default_popup": "popup.html"
+  }
+}

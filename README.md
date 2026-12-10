@@ -1,0 +1,228 @@
+# AttachBar
+
+**A writing assistant for your Mac that knows what you know.** It completes your sentences in any app,
+prepares replies to your messages in your own tone, and puts the right file in front of you when you need it.
+It lives in the menu bar, works in every app, and keeps your data on your Mac.
+
+[![CI](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml/badge.svg)](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/h12302286/AttachBar)](https://github.com/h12302286/AttachBar/releases/latest)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue)
+
+![Message Center](docs/message-center.png)
+
+## Install
+
+You need macOS 14 (Sonoma) or newer and an API key for a language model (Google Gemini has a free tier).
+
+**Option A: download.** Get **AttachBar-x.y.z.dmg** from the
+[latest release](https://github.com/h12302286/AttachBar/releases/latest), open it and drag AttachBar into Applications.
+
+AttachBar is open source and not notarized by Apple, so the first launch needs one extra click: open
+AttachBar, click *Done* in the warning, then go to **System Settings → Privacy & Security**, scroll down and
+click **Open Anyway**. You only do this once.
+
+**Option B: one line in the Terminal.** Downloads the latest release, installs it and opens it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/h12302286/AttachBar/main/scripts/install.sh | bash
+```
+
+**Option C: build it yourself.** See [Build from source](#build-from-source).
+
+### First launch: two minutes of setup
+
+AttachBar opens a short setup guide:
+
+1. **Permissions.** Accessibility (required), plus Full Disk Access for WhatsApp and Messages, Calendar and
+   Contacts (optional). Each shows a live check mark once granted.
+2. **Your AI.** Gemini, Claude or local only. Paste your key; it is stored in your macOS Keychain.
+   Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (free tier) or
+   [console.anthropic.com](https://console.anthropic.com/settings/keys).
+3. **Learning your style.** AttachBar reads your own sent messages on your Mac and shows what it learned:
+   your language, typical length, emojis, greetings, and with how many people you write in a different tone.
+4. **Shortcuts.** A one-page cheat sheet, and the option to open AttachBar at login.
+
+You can run the setup again any time from the menu bar icon → *Setup …*.
+
+### Updating
+
+Download the new release (or run the one-liner again). Because releases are not signed with an Apple
+Developer ID, macOS may ask you to turn Accessibility for AttachBar off and on again after an update.
+
+## What it does
+
+### ⇥ Complete anything, in any app
+Pause while typing and the continuation appears in gray right after the cursor. **Tab** accepts all of it,
+**⌥→** takes one word, **esc** hides it. Enter is never intercepted, so it still sends your message.
+
+Suggestions are grounded in what is actually going on:
+
+- **Your calendar.** "I'm free on Thursday" only suggests times that really are free.
+- **Your contacts and mail history.** "You can reach Lena at" completes her real address.
+- **What you just looked at.** The page you read, the text you copied, the chat that is open.
+- **Your own words.** Long German compounds, names and spelling you use, without made-up numbers.
+
+It stays quiet where it would get in the way: terminals, code in editors, password fields, finished sentences.
+
+### ⌥⌘M Message Center
+All conversations that are waiting for your reply, from WhatsApp, iMessage, Apple Mail and Outlook
+(Microsoft 365), in one window. For each one AttachBar suggests three replies **in the tone you use with that
+person on that channel**: greeting, sign-off, Du or Sie, length, emojis. Pick one, edit it, send it, with
+five seconds to undo.
+
+### Three replies right in WhatsApp and Messages
+Open a chat with an unanswered message and three replies appear above the input field, written with the whole
+conversation in mind and in your tone with that person. **↑↓** to choose, **Tab** or **⌥1 to ⌥3** to insert,
+**esc** to dismiss. The reply flows in with a glowing edge around the field.
+
+### Replies that are ready before you start
+New mails get a reply drafted in the background. When you hit Reply in Outlook or Apple Mail, the draft is
+already there. Tab to take it.
+
+### ⌥T Translate anything you select
+Select a word or a paragraph in any app and press **⌥T**. A small card appears right at the selection: the best
+translation for this context (not word for word), alternatives with a different nuance, synonyms, a one-line
+meaning and an example. **Tab** replaces the selection in text fields (or copies), **⌥1 to ⌥3** takes an
+alternative, a click copies any word, **esc** closes. It translates into your system language, and text that is
+already in your language into English. You can pick another target language in Settings.
+
+### ⌥R Improve anything you select
+Select a sentence, a paragraph or a whole mail and press **⌥R**. You get a better worded version with spelling
+and grammar fixed, in the same language, tone and structure, with every changed word highlighted. **↑↓** to
+choose between the improved version, *only corrected* (your wording, just the mistakes fixed), a shorter one
+and one in another tone; **Return** or **Tab** replaces the selection, **esc** closes.
+
+### ⌥ Space quick picker
+Your newest files, screenshots and downloads, one keystroke away in any app. Search for everything else.
+Enter inserts the file: into an Open dialog, an upload field on a web page (Chrome extension) or by pasting.
+
+### Memory
+A local, encrypted long-term memory of links, your own messages, accepted suggestions and facts from pages
+you read. Each request sends only the few matching entries. Private windows and sign-in pages are skipped.
+
+### Claude connector
+Optional MCP server: your Claude app can list unanswered messages, read tone profiles and memory, and send
+replies you approve.
+
+## Build from source
+
+Requirements: macOS 14 or newer (Apple silicon or Intel) and Xcode or the Command Line Tools
+(`xcode-select --install`).
+
+```bash
+git clone https://github.com/h12302286/AttachBar.git
+cd AttachBar
+scripts/build-app.sh --install
+```
+
+This builds `build/AttachBar.app`, signs it and copies it to `/Applications`. Then open AttachBar from the
+Applications folder and follow the permission prompts. Without `--install` the app stays in `build/`.
+
+With the Command Line Tools only (no Xcode), the script builds against the newest installed SDK up to
+macOS 26, because the SwiftUI macros of newer SDKs ship with Xcode only (`scripts/sdk.sh`, override with
+`SDKROOT=…`).
+
+### Keep permissions across rebuilds (recommended for development)
+
+macOS ties permissions to the code signature. Ad-hoc builds get a new identity on every build, so you would
+have to grant Accessibility again each time. Create a self-signed certificate once:
+
+1. Keychain Access → *Certificate Assistant* → *Create a Certificate…*
+2. Name `AttachBar Local Signing`, identity type *Self-Signed Root*, certificate type *Code Signing*
+3. Check with `security find-identity -v -p codesigning`
+
+`scripts/build-app.sh` uses it automatically when it exists.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| Accessibility | Read the text field you are typing in and insert completions |
+| Full Disk Access | Read the local WhatsApp, iMessage and Apple Mail databases (read only) |
+| Calendar, Reminders, Contacts | Ground suggestions in your schedule and address book |
+| Automation (Chrome, Safari) | Optional: titles and addresses of open tabs |
+
+Every source can be switched off in Settings. If a permission seems stuck after a rebuild:
+
+```bash
+tccutil reset Accessibility local.attachbar.AttachBar
+```
+
+## More setup (optional)
+
+1. **Language model.** Change it any time in Settings → Writing assistant → *Write with* (Gemini, Vertex AI,
+   Claude or local only).
+2. **Outlook / Microsoft 365 (optional).** Register an app in Microsoft Entra (public client, redirect URI
+   `http://localhost`, delegated permissions `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `offline_access`) and paste its
+   client ID in Settings under *Mail (Microsoft 365)*. Apple Mail needs no setup.
+3. **Chrome extension (optional).** Settings → Chrome extension shows the folder. In Chrome open
+   `chrome://extensions`, turn on Developer mode, *Load unpacked*, choose that folder. It updates itself
+   when the app updates.
+4. **Claude connector (optional).** Turn on *Claude connector* in Settings and restart AttachBar.
+
+Try everything without your own data:
+
+```bash
+open -a AttachBar --args --demo --open-inbox
+```
+
+Demo mode shows invented conversations and never sends anything.
+
+## Privacy
+
+- Text you type stays in memory only while a suggestion is computed. No keystroke logging.
+- What is sent to the language model you chose: the sentences before the cursor, the visible text of the
+  current window, and a few matching context lines (events, contacts, memory entries). Nothing else.
+- Short-term memory lives in RAM, expires after 20 minutes and is cleared when the Mac locks.
+- Long-term memory is stored only on this Mac, encrypted with AES-256, and forgotten after the period
+  you choose.
+- Messages are only sent when you press Send (with five seconds to undo).
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `Sources/AttachBarCore` | Pure logic without UI or permissions: prompts, tone profiles, completion filters, calendar math, matching. Fully unit tested. |
+| `Sources/AttachBar` | The menu bar app: AppKit and SwiftUI, Accessibility, data sources, language model clients |
+| `ChromeExtension` | Inserts files into upload fields on web pages |
+| `Tests/AttachBarCoreTests` | Unit tests (`scripts/test.sh` or `swift test`) |
+| `Tests/eval` | Evaluation sets for completions and replies, with invented data |
+
+## Measuring quality
+
+Completions and replies are measured against evaluation sets, not by feel. The sets use invented people
+and companies.
+
+```bash
+build/AttachBar.app/Contents/MacOS/AttachBar --eval "$PWD/Tests/eval/completions.json"
+build/AttachBar.app/Contents/MacOS/AttachBar --reply-eval "$PWD/Tests/eval/replies.json"
+build/AttachBar.app/Contents/MacOS/AttachBar --reply-eval "$PWD/Tests/eval/replies_chat.json"
+```
+
+Both call the configured language model and cost a little API credit. `Tests/eval/LOG.md` records what
+changed and how the scores moved. Change the prompt or the filters, run the dev set, then confirm on the
+holdout set (`*_holdout.json`) before you keep a change.
+
+## Releasing
+
+Releases are built by GitHub Actions. Push a version tag and the
+[Release workflow](.github/workflows/release.yml) runs the tests, builds a universal app (Apple silicon and
+Intel), and publishes `AttachBar-<version>.dmg` and `.zip`:
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+To build the same packages locally: `VERSION=1.0.0 scripts/package.sh`.
+
+## Contributing
+
+Issues and pull requests are welcome. Please:
+
+- keep logic in `AttachBarCore` with a unit test where possible,
+- never put real personal data in tests or eval sets,
+- run `scripts/test.sh` before opening a pull request.
+
+## License
+
+[MIT](LICENSE)

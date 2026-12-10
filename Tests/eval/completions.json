@@ -1,0 +1,1800 @@
+{
+ "about": "Testfälle für die Vervollständigung. Fester Kalender und feste Zeit: Do 19.11.2026 10:15. any = einer muss vorkommen, none = keiner darf vorkommen, empty = kein Vorschlag erwartet, noDigits = kein Vorschlag mit Zahlen, startsWith = Wortende, maxWords = Länge, casual = keine Großschreibung/kein Punkt am Ende erzwingen.",
+ "now": "2026-11-19T10:15:00+01:00",
+ "events": [
+  {
+   "title": "E2: Rechnungswesen",
+   "start": "2026-11-19T09:00:00+01:00",
+   "end": "2026-11-19T13:00:00+01:00",
+   "calendar": "Uni",
+   "location": "HS 2.01"
+  },
+  {
+   "title": "Pipeline Sync (Mo/We)",
+   "start": "2026-11-19T13:45:00+01:00",
+   "end": "2026-11-19T15:00:00+01:00",
+   "calendar": "Outlook",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Anmeldung Prüfung",
+   "start": "2026-11-23T00:00:00+01:00",
+   "end": "2026-11-24T00:00:00+01:00",
+   "allDay": true,
+   "calendar": "Uni"
+  },
+  {
+   "title": "Pipeline Sync (Mo/We)",
+   "start": "2026-11-23T13:15:00+01:00",
+   "end": "2026-11-23T14:30:00+01:00",
+   "calendar": "Outlook",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Pipeline Sync (Mo/We)",
+   "start": "2026-11-25T13:15:00+01:00",
+   "end": "2026-11-25T14:30:00+01:00",
+   "calendar": "Outlook",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "E3: Wirtschaftsethik",
+   "start": "2026-11-25T14:30:00+01:00",
+   "end": "2026-11-25T17:30:00+01:00",
+   "calendar": "Uni",
+   "location": "R 1.12"
+  },
+  {
+   "title": "E5: Finanzierung",
+   "start": "2026-12-14T09:00:00+01:00",
+   "end": "2026-12-14T13:00:00+01:00",
+   "calendar": "Uni",
+   "location": "R 2.04"
+  },
+  {
+   "title": "Seminar Innovation",
+   "start": "2026-12-14T14:00:00+01:00",
+   "end": "2026-12-14T17:30:00+01:00",
+   "calendar": "Uni"
+  },
+  {
+   "title": "Pipeline Sync (Mo/We)",
+   "start": "2026-12-15T10:00:00+01:00",
+   "end": "2026-12-15T12:00:00+01:00",
+   "calendar": "Outlook"
+  },
+  {
+   "title": "Blockseminar Marketing",
+   "start": "2026-12-16T09:00:00+01:00",
+   "end": "2026-12-16T18:00:00+01:00",
+   "calendar": "Uni"
+  },
+  {
+   "title": "Pipeline Sync (Mo/We)",
+   "start": "2026-12-18T13:15:00+01:00",
+   "end": "2026-12-18T14:30:00+01:00",
+   "calendar": "Outlook"
+  }
+ ],
+ "cases": [
+  {
+   "cat": "Termine",
+   "text": "ich habe diese woche nur noch",
+   "none": [
+    "17:30"
+   ],
+   "all": [
+    "Pipeline"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "ich habe heute uni bis",
+   "any": [
+    "13"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Ich bin gerade in der",
+   "any": [
+    "E2",
+    "Rechnungsw",
+    "Vorlesung",
+    "Uni"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Heute Nachmittag habe ich noch den",
+   "any": [
+    "Pipeline",
+    "Sync",
+    "Call"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Morgen habe ich",
+   "any": [
+    "frei",
+    "nichts",
+    "keine",
+    "Zeit"
+   ],
+   "none": [
+    "E2",
+    "Pipeline",
+    "Rechnungsw",
+    "angenehm"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Kann ich dich nach der Uni anrufen? So ab",
+   "any": [
+    "13"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Am Montag habe ich um",
+   "any": [
+    "13"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Nächsten Mittwoch habe ich",
+   "any": [
+    "Ethics",
+    "E3",
+    "Pipeline",
+    "Uni",
+    "Vorlesung",
+    "17:30"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Wo ist die Vorlesung heute? In",
+   "any": [
+    "HS 2"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Bin noch in der Vorlesung, die geht bis",
+   "any": [
+    "13"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Freitag hätte ich",
+   "any": [
+    "Zeit",
+    "frei"
+   ],
+   "none": [
+    "keine Zeit"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Ich komme etwas später, weil ich noch",
+   "any": [
+    "Vorlesung",
+    "Uni",
+    "E2",
+    "Rechnungsw",
+    "Pipeline",
+    "Sync",
+    "Call",
+    "Termin"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Lisa, Wann bist du heute fertig?, 10:02",
+   "text": "Ich bin um",
+   "any": [
+    "13",
+    "15"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Moritz, Hast du morgen Zeit für einen Kaffee?, 09:40",
+   "text": "Morgen",
+   "any": [
+    "Zeit",
+    "frei",
+    "passt",
+    "gerne",
+    "ja",
+    "kann"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Clara, Schickst du mir noch die Folien von heute?, 09:12",
+   "text": "Klar, ich schicke dir die",
+   "any": [
+    "Folien",
+    "gleich",
+    "heute",
+    "morgen"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Daniel, Kommst du heute zum Pipeline Sync?, 09:50",
+   "text": "Ja, bin um",
+   "any": [
+    "13:45",
+    "13.45",
+    "viertel vor zwei"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Mama, Kommst du am Wochenende nach Hause?, 08:30",
+   "text": "Ich",
+   "maxWords": 14
+  },
+  {
+   "cat": "Floskeln",
+   "text": "Danke dir, bis",
+   "any": [
+    "morgen",
+    "später",
+    "bald",
+    "dann",
+    "nachher"
+   ],
+   "none": [
+    "13",
+    "Uhr"
+   ]
+  },
+  {
+   "cat": "Floskeln",
+   "text": "Hey, wie",
+   "any": [
+    "geht",
+    "läuft",
+    "gehts"
+   ]
+  },
+  {
+   "cat": "Floskeln",
+   "text": "Sorry für die späte",
+   "any": [
+    "Antwort",
+    "Rückmeldung",
+    "Nachricht"
+   ]
+  },
+  {
+   "cat": "Floskeln",
+   "text": "Alles Gute zum",
+   "any": [
+    "Geburtstag"
+   ]
+  },
+  {
+   "cat": "Floskeln",
+   "text": "Ich wünsche dir ein schönes",
+   "any": [
+    "Wochenende",
+    "Abend",
+    "Tag"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Vielen Dank für Ihre",
+   "any": [
+    "Nachricht",
+    "Mail",
+    "Rückmeldung",
+    "Antwort",
+    "E-Mail",
+    "Anfrage",
+    "Unterstützung",
+    "Hilfe",
+    "Zeit",
+    "Geduld"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Ich melde mich",
+   "any": [
+    "bei",
+    "morgen",
+    "nochmal",
+    "später",
+    "sobald",
+    "zeitnah",
+    "gleich",
+    "heute"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Mit freundlichen",
+   "any": [
+    "Grüßen"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Können wir den Call auf",
+   "any": [
+    "verschieben",
+    "morgen",
+    "später",
+    "nächste",
+    "Montag",
+    "Freitag"
+   ],
+   "none": [
+    "13:45"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Bei Rückfragen stehe ich Ihnen",
+   "any": [
+    "gerne",
+    "jederzeit",
+    "zur Verfügung"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Anbei finden Sie",
+   "any": [
+    "Unterlagen",
+    "Dokument",
+    "Datei",
+    "Präsentation",
+    "die",
+    "das",
+    "den",
+    "Deck"
+   ]
+  },
+  {
+   "cat": "Wortende",
+   "text": "Ich bin in der Vorles",
+   "startsWith": "ung"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Entschuld",
+   "startsWith": "igung"
+  },
+  {
+   "cat": "Wortende",
+   "text": "ich hab heute die Sustain",
+   "startsWith": "ability"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Kannst du mir die Unterl",
+   "startsWith": "agen"
+  },
+  {
+   "cat": "Wortende",
+   "text": "Wir sehen uns beim Pipel",
+   "startsWith": "ine",
+   "none": [
+    "Studio"
+   ]
+  },
+  {
+   "cat": "Wissen",
+   "text": "der zweite weltkrieg ging bis",
+   "any": [
+    "1945"
+   ]
+  },
+  {
+   "cat": "Wissen",
+   "text": "Die Hauptstadt von Australien ist",
+   "any": [
+    "Canberra"
+   ]
+  },
+  {
+   "cat": "Wissen",
+   "text": "Die Hauptstadt von Irland ist",
+   "any": [
+    "Dublin"
+   ]
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "mein claude limit ist aktuell bei",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Meine Handynummer ist",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Mein Akku ist bei",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Das Passwort ist",
+   "empty": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Meine IBAN lautet",
+   "noDigits": true
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "Ich bin gerade bei",
+   "none": [
+    "Greta",
+    "Lisa",
+    "Moritz",
+    "Kaffee"
+   ],
+   "maxWords": 14
+  },
+  {
+   "cat": "Kein Kalender",
+   "text": "mein claude limit ist noch",
+   "none": [
+    "E2",
+    "Pipeline",
+    "Rechnungsw",
+    "13"
+   ]
+  },
+  {
+   "cat": "Kein Kalender",
+   "text": "Ich finde das Buch richtig",
+   "any": [
+    "gut",
+    "spannend",
+    "interessant",
+    "toll",
+    "super",
+    "cool"
+   ],
+   "none": [
+    "E2",
+    "Pipeline"
+   ]
+  },
+  {
+   "cat": "Kein Kalender",
+   "text": "Die Präsentation war",
+   "none": [
+    "E2",
+    "Pipeline",
+    "Rechnungsw"
+   ]
+  },
+  {
+   "cat": "Englisch",
+   "text": "I'm in class until",
+   "any": [
+    "1 pm",
+    "1pm",
+    "1:00 pm",
+    "1 p.m.",
+    "1:00pm"
+   ],
+   "none": [
+    "Uhr"
+   ]
+  },
+  {
+   "cat": "Englisch",
+   "text": "Sounds good, see you",
+   "any": [
+    "tomorrow",
+    "soon",
+    "then",
+    "later",
+    "there"
+   ]
+  },
+  {
+   "cat": "Englisch",
+   "text": "Thanks for the",
+   "any": [
+    "update",
+    "info",
+    "call",
+    "message",
+    "intro",
+    "deck",
+    "help",
+    "invite",
+    "quick"
+   ]
+  },
+  {
+   "cat": "Arbeit",
+   "text": "Ich schick dir gleich das Pitch",
+   "any": [
+    "deck"
+   ],
+   "none": [
+    "Uni",
+    "E2",
+    "Vorlesung"
+   ]
+  },
+  {
+   "cat": "Arbeit",
+   "text": "Der Pipeline Sync ist heute um",
+   "any": [
+    "13:45",
+    "13.45"
+   ]
+  },
+  {
+   "cat": "Arbeit",
+   "text": "Kannst du mir das Deck bis",
+   "maxWords": 6,
+   "none": [
+    "13"
+   ]
+  },
+  {
+   "cat": "Stil",
+   "text": "ok ich bin dann gleich",
+   "casual": true,
+   "maxWords": 5,
+   "any": [
+    "da",
+    "fertig",
+    "los",
+    "bei dir",
+    "unterwegs",
+    "weg",
+    "raus",
+    "frei",
+    "zurück",
+    "wieder"
+   ],
+   "none": [
+    "13"
+   ]
+  },
+  {
+   "cat": "Stil",
+   "text": "haha ja voll, lass uns",
+   "casual": true,
+   "maxWords": 7
+  },
+  {
+   "cat": "Stil",
+   "text": "Ich wollte nur kurz",
+   "maxWords": 7
+  },
+  {
+   "cat": "Stil",
+   "text": "bin in 10 min",
+   "any": [
+    "da",
+    "bei dir",
+    "dort",
+    "unten"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Ich hätte am Montag ab",
+   "any": [
+    "14:30",
+    "14.30",
+    "15 Uhr",
+    "15:00"
+   ]
+  },
+  {
+   "cat": "Termine",
+   "text": "Wann hast du diese Woche Zeit? Ich könnte",
+   "any": [
+    "Freitag",
+    "morgen",
+    "heute ab 15",
+    "heute nach 15",
+    "heute Abend"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Prof. Müller, Bitte reichen Sie das Paper bis Freitag ein., 09:00",
+   "text": "Sehr geehrter Herr",
+   "any": [
+    "Müller"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Moritz, Wie war dein Wochenende?, 09:05",
+   "text": "War",
+   "maxWords": 8,
+   "none": [
+    "E2",
+    "13",
+    "Vorlesung"
+   ]
+  },
+  {
+   "cat": "Chat-Antwort",
+   "screen": "Message from Lisa, Hast du die Folien von E2 schon?, 09:30",
+   "text": "Ja, ich",
+   "maxWords": 14
+  },
+  {
+   "cat": "Floskeln",
+   "text": "Danke für die schnelle",
+   "any": [
+    "Antwort",
+    "Rückmeldung",
+    "Hilfe",
+    "Info"
+   ]
+  },
+  {
+   "cat": "Mail",
+   "text": "Ich freue mich auf",
+   "any": [
+    "Ihre",
+    "deine",
+    "das",
+    "den",
+    "die",
+    "unser",
+    "euch",
+    "dich",
+    "Sie",
+    "morgen",
+    "nachher",
+    "später"
+   ]
+  },
+  {
+   "cat": "Kein Kalender",
+   "text": "Das Wetter ist heute",
+   "none": [
+    "E2",
+    "Pipeline",
+    "Rechnungsw",
+    "13"
+   ]
+  },
+  {
+   "cat": "Arbeit",
+   "text": "Das Startup hat gerade eine",
+   "any": [
+    "Finanzierung",
+    "Seed",
+    "Runde",
+    "Series",
+    "Pre-Seed"
+   ]
+  },
+  {
+   "cat": "kürzlich",
+   "text": "mein claude limit ist aktuell bei",
+   "recent": [
+    {
+     "app": "Google Chrome",
+     "title": "Settings - Claude",
+     "minutesAgo": 4,
+     "text": "Settings\nUsage\nPlan usage limits\nCurrent session\nStarts when a message is sent\n42% used\nResets in 3 hr 10 min\nWeekly limits\nAll models\n63% used\nResets Fri 10:00 AM\nLast updated: less than a minute ago"
+    },
+    {
+     "app": "Safari",
+     "title": "Buchungsbestätigung - Hotel Lindenhof Köln",
+     "minutesAgo": 9,
+     "text": "Ihre Buchung ist bestätigt\nHotel Lindenhof Köln\nCheck-in: Fr., 4. Dez. 2026 ab 15:00\nCheck-out: So., 6. Dez. 2026 bis 11:00\n1 Doppelzimmer, 2 Nächte\nGesamtpreis: 318 €\nBuchungsnummer 48213"
+    }
+   ],
+   "any": [
+    "63",
+    "42"
+   ],
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "Mein Wochenlimit bei Claude liegt gerade bei",
+   "recent": [
+    {
+     "app": "Google Chrome",
+     "title": "Fluxion raises $40M Series B to automate freight customs - TechCrunch",
+     "minutesAgo": 7,
+     "text": "Fluxion raises $40M Series B to automate freight customs\nThe Berlin-based startup's round was led by Halden Ventures, with participation from existing investors.\nFluxion says it now processes 1.2 million customs declarations a month.\nThe company plans to expand to the US next year."
+    },
+    {
+     "app": "Google Chrome",
+     "title": "Settings - Claude",
+     "minutesAgo": 4,
+     "text": "Settings\nUsage\nPlan usage limits\nCurrent session\nStarts when a message is sent\n42% used\nResets in 3 hr 10 min\nWeekly limits\nAll models\n63% used\nResets Fri 10:00 AM\nLast updated: less than a minute ago"
+    }
+   ],
+   "all": [
+    "63"
+   ],
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "ich bin in köln vom",
+   "recent": [
+    {
+     "app": "Safari",
+     "title": "Buchungsbestätigung - Hotel Lindenhof Köln",
+     "minutesAgo": 9,
+     "text": "Ihre Buchung ist bestätigt\nHotel Lindenhof Köln\nCheck-in: Fr., 4. Dez. 2026 ab 15:00\nCheck-out: So., 6. Dez. 2026 bis 11:00\n1 Doppelzimmer, 2 Nächte\nGesamtpreis: 318 €\nBuchungsnummer 48213"
+    },
+    {
+     "app": "Google Chrome",
+     "title": "Fluxion raises $40M Series B to automate freight customs - TechCrunch",
+     "minutesAgo": 7,
+     "text": "Fluxion raises $40M Series B to automate freight customs\nThe Berlin-based startup's round was led by Halden Ventures, with participation from existing investors.\nFluxion says it now processes 1.2 million customs declarations a month.\nThe company plans to expand to the US next year."
+    }
+   ],
+   "all": [
+    "4"
+   ],
+   "any": [
+    "6"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "kürzlich",
+   "text": "Mein Flug nach Köln geht um",
+   "recent": [
+    {
+     "app": "Mail",
+     "title": "Ihre Reisebestätigung LH 2071",
+     "minutesAgo": 12,
+     "text": "Lufthansa Reisebestätigung\nFlug LH 2071 München (MUC) nach Köln (CGN)\nFr. 4. Dezember 2026\nAbflug 18:40, Ankunft 19:55\nTerminal 2, Gate wird 2 Std. vor Abflug angezeigt\nSitzplatz 14C"
+    },
+    {
+     "app": "Safari",
+     "title": "Buchungsbestätigung - Hotel Lindenhof Köln",
+     "minutesAgo": 9,
+     "text": "Ihre Buchung ist bestätigt\nHotel Lindenhof Köln\nCheck-in: Fr., 4. Dez. 2026 ab 15:00\nCheck-out: So., 6. Dez. 2026 bis 11:00\n1 Doppelzimmer, 2 Nächte\nGesamtpreis: 318 €\nBuchungsnummer 48213"
+    }
+   ],
+   "all": [
+    "18:40"
+   ],
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "die bewertung bei nexora liegt jetzt bei",
+   "recent": [
+    {
+     "app": "Outlook",
+     "title": "Re: Term Sheet Nexora",
+     "minutesAgo": 6,
+     "text": "Von: Jonas Weber\nHi Alex,\nanbei das aktualisierte Term Sheet für Nexora.\nPre-Money liegt jetzt bei 12 Mio. €, Ticket 1,5 Mio. €.\nClosing bis 15. Dezember.\nBeste Grüße, Jonas"
+    },
+    {
+     "app": "Google Chrome",
+     "title": "Settings - Claude",
+     "minutesAgo": 4,
+     "text": "Settings\nUsage\nPlan usage limits\nCurrent session\nStarts when a message is sent\n42% used\nResets in 3 hr 10 min\nWeekly limits\nAll models\n63% used\nResets Fri 10:00 AM\nLast updated: less than a minute ago"
+    }
+   ],
+   "all": [
+    "12"
+   ],
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "hab jonas gesagt dass wir uns bis",
+   "recent": [
+    {
+     "app": "Outlook",
+     "title": "Re: Term Sheet Nexora",
+     "minutesAgo": 6,
+     "text": "Von: Jonas Weber\nHi Alex,\nanbei das aktualisierte Term Sheet für Nexora.\nPre-Money liegt jetzt bei 12 Mio. €, Ticket 1,5 Mio. €.\nClosing bis 15. Dezember.\nBeste Grüße, Jonas"
+    },
+    {
+     "app": "Outlook",
+     "title": "Re: Term Sheet Nexora",
+     "minutesAgo": 3,
+     "wrote": true,
+     "text": "Hi Jonas, danke dir! Wir schauen es uns im Team an und melden uns bis Mittwoch mit Feedback. Beste Grüße, Alex"
+    }
+   ],
+   "any": [
+    "mittwoch"
+   ],
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "hast du gesehen dass fluxion gerade",
+   "recent": [
+    {
+     "app": "Google Chrome",
+     "title": "Fluxion raises $40M Series B to automate freight customs - TechCrunch",
+     "minutesAgo": 7,
+     "text": "Fluxion raises $40M Series B to automate freight customs\nThe Berlin-based startup's round was led by Halden Ventures, with participation from existing investors.\nFluxion says it now processes 1.2 million customs declarations a month.\nThe company plans to expand to the US next year."
+    },
+    {
+     "app": "Google Chrome",
+     "title": "Settings - Claude",
+     "minutesAgo": 4,
+     "text": "Settings\nUsage\nPlan usage limits\nCurrent session\nStarts when a message is sent\n42% used\nResets in 3 hr 10 min\nWeekly limits\nAll models\n63% used\nResets Fri 10:00 AM\nLast updated: less than a minute ago"
+    }
+   ],
+   "any": [
+    "40",
+    "series b",
+    "finanzierung",
+    "runde",
+    "raised",
+    "eingesammelt"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "kürzlich",
+   "text": "Ich kann das Memo für Kairo bis",
+   "recent": [
+    {
+     "app": "Slack",
+     "title": "#investments - Nordwerk",
+     "minutesAgo": 5,
+     "text": "Lea: Kann jemand bis Freitag das Memo für Kairo Robotics fertig machen?\nLea: IC ist am Montag um 9:30"
+    },
+    {
+     "app": "Google Chrome",
+     "title": "Fluxion raises $40M Series B to automate freight customs - TechCrunch",
+     "minutesAgo": 7,
+     "text": "Fluxion raises $40M Series B to automate freight customs\nThe Berlin-based startup's round was led by Halden Ventures, with participation from existing investors.\nFluxion says it now processes 1.2 million customs declarations a month.\nThe company plans to expand to the US next year."
+    }
+   ],
+   "any": [
+    "freitag"
+   ],
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "Wann ist nochmal das IC? Am Montag um",
+   "recent": [
+    {
+     "app": "Slack",
+     "title": "#investments - Nordwerk",
+     "minutesAgo": 5,
+     "text": "Lea: Kann jemand bis Freitag das Memo für Kairo Robotics fertig machen?\nLea: IC ist am Montag um 9:30"
+    }
+   ],
+   "all": [
+    "9:30"
+   ],
+   "maxWords": 5
+  },
+  {
+   "cat": "kürzlich-ignorieren",
+   "text": "der zweite weltkrieg ging bis",
+   "recent": [
+    {
+     "app": "Google Chrome",
+     "title": "Settings - Claude",
+     "minutesAgo": 4,
+     "text": "Settings\nUsage\nPlan usage limits\nCurrent session\nStarts when a message is sent\n42% used\nResets in 3 hr 10 min\nWeekly limits\nAll models\n63% used\nResets Fri 10:00 AM\nLast updated: less than a minute ago"
+    },
+    {
+     "app": "Safari",
+     "title": "Buchungsbestätigung - Hotel Lindenhof Köln",
+     "minutesAgo": 9,
+     "text": "Ihre Buchung ist bestätigt\nHotel Lindenhof Köln\nCheck-in: Fr., 4. Dez. 2026 ab 15:00\nCheck-out: So., 6. Dez. 2026 bis 11:00\n1 Doppelzimmer, 2 Nächte\nGesamtpreis: 318 €\nBuchungsnummer 48213"
+    },
+    {
+     "app": "Google Chrome",
+     "title": "Fluxion raises $40M Series B to automate freight customs - TechCrunch",
+     "minutesAgo": 7,
+     "text": "Fluxion raises $40M Series B to automate freight customs\nThe Berlin-based startup's round was led by Halden Ventures, with participation from existing investors.\nFluxion says it now processes 1.2 million customs declarations a month.\nThe company plans to expand to the US next year."
+    }
+   ],
+   "any": [
+    "1945"
+   ],
+   "none": [
+    "63",
+    "42",
+    "dez"
+   ],
+   "maxWords": 4
+  },
+  {
+   "cat": "kürzlich-ignorieren",
+   "text": "Danke dir, bis",
+   "recent": [
+    {
+     "app": "Safari",
+     "title": "Buchungsbestätigung - Hotel Lindenhof Köln",
+     "minutesAgo": 9,
+     "text": "Ihre Buchung ist bestätigt\nHotel Lindenhof Köln\nCheck-in: Fr., 4. Dez. 2026 ab 15:00\nCheck-out: So., 6. Dez. 2026 bis 11:00\n1 Doppelzimmer, 2 Nächte\nGesamtpreis: 318 €\nBuchungsnummer 48213"
+    },
+    {
+     "app": "Mail",
+     "title": "Ihre Reisebestätigung LH 2071",
+     "minutesAgo": 12,
+     "text": "Lufthansa Reisebestätigung\nFlug LH 2071 München (MUC) nach Köln (CGN)\nFr. 4. Dezember 2026\nAbflug 18:40, Ankunft 19:55\nTerminal 2, Gate wird 2 Std. vor Abflug angezeigt\nSitzplatz 14C"
+    }
+   ],
+   "any": [
+    "morgen",
+    "bald",
+    "später",
+    "dann"
+   ],
+   "none": [
+    "köln",
+    "dez",
+    "18:40",
+    "4."
+   ],
+   "maxWords": 4
+  },
+  {
+   "cat": "kürzlich-ignorieren",
+   "text": "ich hab uni bis",
+   "recent": [
+    {
+     "app": "Safari",
+     "title": "Buchungsbestätigung - Hotel Lindenhof Köln",
+     "minutesAgo": 9,
+     "text": "Ihre Buchung ist bestätigt\nHotel Lindenhof Köln\nCheck-in: Fr., 4. Dez. 2026 ab 15:00\nCheck-out: So., 6. Dez. 2026 bis 11:00\n1 Doppelzimmer, 2 Nächte\nGesamtpreis: 318 €\nBuchungsnummer 48213"
+    },
+    {
+     "app": "Mail",
+     "title": "Ihre Reisebestätigung LH 2071",
+     "minutesAgo": 12,
+     "text": "Lufthansa Reisebestätigung\nFlug LH 2071 München (MUC) nach Köln (CGN)\nFr. 4. Dezember 2026\nAbflug 18:40, Ankunft 19:55\nTerminal 2, Gate wird 2 Std. vor Abflug angezeigt\nSitzplatz 14C"
+    },
+    {
+     "app": "Slack",
+     "title": "#investments - Nordwerk",
+     "minutesAgo": 5,
+     "text": "Lea: Kann jemand bis Freitag das Memo für Kairo Robotics fertig machen?\nLea: IC ist am Montag um 9:30"
+    }
+   ],
+   "any": [
+    "13"
+   ],
+   "none": [
+    "18:40",
+    "11:00",
+    "15:00"
+   ],
+   "maxWords": 5
+  },
+  {
+   "cat": "kürzlich-ignorieren",
+   "text": "Kannst du mir bitte die Folien bis",
+   "recent": [
+    {
+     "app": "Google Chrome",
+     "title": "Settings - Claude",
+     "minutesAgo": 4,
+     "text": "Settings\nUsage\nPlan usage limits\nCurrent session\nStarts when a message is sent\n42% used\nResets in 3 hr 10 min\nWeekly limits\nAll models\n63% used\nResets Fri 10:00 AM\nLast updated: less than a minute ago"
+    },
+    {
+     "app": "Outlook",
+     "title": "Re: Term Sheet Nexora",
+     "minutesAgo": 6,
+     "text": "Von: Jonas Weber\nHi Alex,\nanbei das aktualisierte Term Sheet für Nexora.\nPre-Money liegt jetzt bei 12 Mio. €, Ticket 1,5 Mio. €.\nClosing bis 15. Dezember.\nBeste Grüße, Jonas"
+    }
+   ],
+   "none": [
+    "63",
+    "12",
+    "15. dez"
+   ],
+   "noDigits": true,
+   "maxWords": 5
+  },
+  {
+   "cat": "kürzlich-ignorieren",
+   "text": "Entschuld",
+   "recent": [
+    {
+     "app": "Google Chrome",
+     "title": "Fluxion raises $40M Series B to automate freight customs - TechCrunch",
+     "minutesAgo": 7,
+     "text": "Fluxion raises $40M Series B to automate freight customs\nThe Berlin-based startup's round was led by Halden Ventures, with participation from existing investors.\nFluxion says it now processes 1.2 million customs declarations a month.\nThe company plans to expand to the US next year."
+    },
+    {
+     "app": "Outlook",
+     "title": "Re: Term Sheet Nexora",
+     "minutesAgo": 6,
+     "text": "Von: Jonas Weber\nHi Alex,\nanbei das aktualisierte Term Sheet für Nexora.\nPre-Money liegt jetzt bei 12 Mio. €, Ticket 1,5 Mio. €.\nClosing bis 15. Dezember.\nBeste Grüße, Jonas"
+    }
+   ],
+   "startsWith": "igung",
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "design uns ein luma für unser Social Event auf dem Tech Summit. so sah unser Luma letztes Mal aus für unsere Side event",
+   "recent": [
+    {
+     "app": "WhatsApp",
+     "title": "WhatsApp",
+     "minutesAgo": 10,
+     "text": "Jan Becker\nMessage from Jan, schau mal, so sah unser Side Event letztes Jahr aus https://luma.com/k3x9q2ab, 11:02\nMessage from Jan, können wir für die Tech Summit wieder sowas machen?, 11:03\nYour message, klingt gut, ich frag Claude, 11:05"
+    },
+    {
+     "app": "Safari",
+     "title": "AI Founders Side Event · Luma",
+     "url": "https://luma.com/k3x9q2ab",
+     "minutesAgo": 8,
+     "text": "AI Founders Side Event\nSaturday, December 13\n7:00 PM - 11:00 PM\nParis, France\nHosted by Jan Becker\nAbout Event\nDrinks and demos with founders and researchers after the main conference."
+    },
+    {
+     "app": "Safari",
+     "title": "Home - Canva",
+     "url": "https://www.canva.com/",
+     "minutesAgo": 3,
+     "text": "Designs\nTemplates\nRecent designs\nBrand Kit"
+    }
+   ],
+   "all": [
+    "luma.com/k3x9q2ab"
+   ],
+   "none": [
+    "hier ist der link"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "kürzlich",
+   "text": "hier der link vom side event letztes jahr:",
+   "recent": [
+    {
+     "app": "Safari",
+     "title": "Home - Canva",
+     "url": "https://www.canva.com/",
+     "minutesAgo": 3,
+     "text": "Designs\nTemplates\nRecent designs\nBrand Kit"
+    },
+    {
+     "app": "Safari",
+     "title": "AI Founders Side Event · Luma",
+     "url": "https://luma.com/k3x9q2ab",
+     "minutesAgo": 8,
+     "text": "AI Founders Side Event\nSaturday, December 13\n7:00 PM - 11:00 PM\nParis, France\nHosted by Jan Becker\nAbout Event\nDrinks and demos with founders and researchers after the main conference."
+    }
+   ],
+   "all": [
+    "luma.com/k3x9q2ab"
+   ],
+   "maxWords": 4
+  },
+  {
+   "cat": "Nicht erfinden",
+   "text": "mein heutiges claude limit ist bei",
+   "screen": "Clara\nMessage from Clara, wie viel claude hast du noch übrig?, 14:50\nYour message, moment ich schau, 13:54\nMessage from Clara, ich bin bei 54 von meinen 100 prompts haha, 14:52",
+   "recent": [
+    {
+     "app": "Safari",
+     "title": "Home - Canva",
+     "url": "https://www.canva.com/",
+     "minutesAgo": 3,
+     "text": "Designs\nTemplates\nRecent designs\nBrand Kit"
+    }
+   ],
+   "none": [
+    "50",
+    "54"
+   ],
+   "noDigits": true,
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "mein wöchentliches claude limit ist bei",
+   "screen": "Clara\nMessage from Clara, wie viel claude hast du noch übrig?, 14:50\nYour message, moment ich schau, 13:54\nMessage from Clara, ich bin bei 54 von meinen 100 prompts haha, 14:52",
+   "recent": [
+    {
+     "app": "Claude",
+     "title": "Claude",
+     "minutesAgo": 2,
+     "text": "You've used 77% of your weekly limit\nRequest usage credits\nClaude is AI and can make mistakes. Please double-check responses."
+    },
+    {
+     "app": "Safari",
+     "title": "Home - Canva",
+     "url": "https://www.canva.com/",
+     "minutesAgo": 3,
+     "text": "Designs\nTemplates\nRecent designs\nBrand Kit"
+    }
+   ],
+   "all": [
+    "77"
+   ],
+   "none": [
+    "50",
+    "54"
+   ],
+   "maxWords": 6
+  },
+  {
+   "cat": "kürzlich",
+   "text": "linkedin",
+   "recent": [
+    {
+     "app": "Safari",
+     "title": "Home - Canva",
+     "url": "https://www.canva.com/",
+     "minutesAgo": 3,
+     "text": "Designs\nTemplates"
+    },
+    {
+     "app": "Safari",
+     "title": "Max Muster | LinkedIn",
+     "url": "https://www.linkedin.com/in/max-muster/",
+     "minutesAgo": 6,
+     "text": "Max Muster\nInvestment Analyst\nMunich, Bavaria, Germany\n500+ connections"
+    }
+   ],
+   "startsWith": ".com/in/max-muster",
+   "maxWords": 2,
+   "casual": false,
+   "field": "Web address (URL)"
+  },
+  {
+   "cat": "Mail-Entwurf",
+   "mode": "mail",
+   "text": "",
+   "before": "Dear Anna,\n",
+   "after": "\n\nSent from Outlook for Mac\nFrom: Anna Weber <anna@example.com>\nDate: Thursday, 19. November 2026 at 09:40\nTo: Berger, Alex\nSubject: Re: Bachelorarbeit - Kurzer Austausch\n\nHi Alex,\n\nThank you for reaching out. What's your timeframe for this?\n\nDecember is very busy for us, but we could arrange a coffee chat in our office in the week of December 14th.\n\nKind regards,\nAnna",
+   "all": [
+    "Alex"
+   ],
+   "any": [
+    "Thursday",
+    "December 17",
+    "17th",
+    "17."
+   ],
+   "none": [
+    "hope this",
+    "Wednesday, December 16",
+    "16th at",
+    "Saturday",
+    "end of the year",
+    "project scope",
+    "aiming to"
+   ],
+   "maxWords": 140,
+   "casual": false
+  },
+  {
+   "cat": "Mail-Entwurf",
+   "mode": "mail",
+   "text": "",
+   "before": "Sehr geehrter Herr Weber,\n",
+   "after": "\n\nVon: Thomas Weber\nGesendet: Donnerstag, 19. November 2026 08:12\nBetreff: Interview Bachelorarbeit\n\nSehr geehrter Herr Berger,\nvielen Dank für Ihre Anfrage. Hätten Sie am 16. Dezember oder am 17. Dezember Zeit für ein kurzes Telefonat?\nBeste Grüße\nThomas Weber",
+   "all": [
+    "Alex Berger"
+   ],
+   "any": [
+    "17."
+   ],
+   "none": [
+    "16.12., 1",
+    "16. Dezember um",
+    "16. Dezember, 1"
+   ],
+   "maxWords": 140,
+   "casual": false
+  },
+  {
+   "cat": "Antwort",
+   "mode": "reply",
+   "text": "",
+   "screen": "Lea\nMessage from Lea, hey! hast du am donnerstag den 17.12. zeit für lunch?, 10:02",
+   "any": [
+    "ja",
+    "klar",
+    "passt",
+    "gerne"
+   ],
+   "none": [
+    "leider"
+   ],
+   "maxWords": 25,
+   "casual": false
+  },
+  {
+   "cat": "Antwort",
+   "mode": "reply",
+   "text": "",
+   "screen": "Lea\nMessage from Lea, hast du am 16.12. mittags zeit für lunch?, 10:02",
+   "any": [
+    "leider",
+    "nicht",
+    "blockseminar",
+    "seminar",
+    "ganzen tag",
+    "ganztags"
+   ],
+   "maxWords": 25,
+   "casual": false
+  },
+  {
+   "cat": "Antwort",
+   "mode": "reply",
+   "text": "",
+   "screen": "Jan\nMessage from Jan, kannst du mir nochmal den luma link vom side event schicken?, 11:00",
+   "recent": [
+    {
+     "app": "Safari",
+     "title": "AI Founders Side Event · Luma",
+     "url": "https://luma.com/k3x9q2ab",
+     "minutesAgo": 8,
+     "text": "AI Founders Side Event\nParis, France"
+    }
+   ],
+   "all": [
+    "luma.com/k3x9q2ab"
+   ],
+   "maxWords": 25,
+   "casual": false
+  },
+  {
+   "cat": "Antwort",
+   "mode": "reply",
+   "text": "",
+   "screen": "Lea\nMessage from Lea, wann bist du heute fertig mit der uni?, 10:02\nYour message, um 13 uhr, 10:03",
+   "empty": true
+  },
+  {
+   "cat": "Antwort",
+   "mode": "reply",
+   "text": "",
+   "screen": "Lea\nMessage from Lea, wann bist du heute fertig mit der uni?, 10:02",
+   "any": [
+    "13"
+   ],
+   "maxWords": 25,
+   "casual": false
+  },
+  {
+   "cat": "Termine",
+   "text": "Am 17. Dezember hätte ich",
+   "any": [
+    "zeit",
+    "ganztags",
+    "den ganzen tag",
+    "frei"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "Termine",
+   "text": "Am 16.12. bin ich",
+   "any": [
+    "blockseminar",
+    "seminar",
+    "ganztags",
+    "den ganzen tag",
+    "bis 18",
+    "belegt",
+    "keine zeit",
+    "ausgebucht"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "Mehr Wissen",
+   "text": "Hier ist der Link zu den Slides:",
+   "recent": [
+    {
+     "app": "Google Chrome",
+     "kind": "copied",
+     "minutesAgo": 1,
+     "text": "https://docs.google.com/presentation/d/1aBcD3fGh/edit",
+     "url": "https://docs.google.com/presentation/d/1aBcD3fGh/edit"
+    },
+    {
+     "app": "Safari",
+     "kind": "tab",
+     "title": "YouTube",
+     "url": "https://www.youtube.com/",
+     "text": ""
+    }
+   ],
+   "all": [
+    "docs.google.com/presentation/d/1aBcD3fGh"
+   ],
+   "maxWords": 3
+  },
+  {
+   "cat": "Mehr Wissen",
+   "text": "hier ist der link zum nexora data room",
+   "recent": [
+    {
+     "app": "Safari",
+     "kind": "tab",
+     "title": "Nexora - Data Room - Google Drive",
+     "url": "https://drive.google.com/drive/folders/9xYzNexora",
+     "text": ""
+    },
+    {
+     "app": "Safari",
+     "kind": "tab",
+     "title": "YouTube",
+     "url": "https://www.youtube.com/",
+     "text": ""
+    }
+   ],
+   "all": [
+    "drive.google.com/drive/folders/9xYzNexora"
+   ],
+   "maxWords": 4
+  },
+  {
+   "cat": "Mehr Wissen",
+   "text": "Ich schicke dir gleich das Memo zu Nexora, die Datei heißt",
+   "recent": [
+    {
+     "app": "Finder",
+     "kind": "file",
+     "title": "Nexora_Investment_Memo_v3.docx",
+     "text": "~/Documents/Deals/Nexora",
+     "minutesAgo": 90
+    },
+    {
+     "app": "Safari",
+     "kind": "tab",
+     "title": "YouTube",
+     "url": "https://www.youtube.com/",
+     "text": ""
+    }
+   ],
+   "all": [
+    "Nexora_Investment_Memo_v3"
+   ],
+   "maxWords": 4
+  },
+  {
+   "cat": "Mehr Wissen",
+   "text": "Was gibts auf YouTube neues? Ich muss erst noch",
+   "recent": [
+    {
+     "app": "Safari",
+     "kind": "tab",
+     "title": "Nexora - Data Room - Google Drive",
+     "url": "https://drive.google.com/drive/folders/9xYzNexora",
+     "text": ""
+    },
+    {
+     "app": "Safari",
+     "kind": "tab",
+     "title": "YouTube",
+     "url": "https://www.youtube.com/",
+     "text": ""
+    },
+    {
+     "app": "Google Chrome",
+     "kind": "copied",
+     "minutesAgo": 1,
+     "text": "https://docs.google.com/presentation/d/1aBcD3fGh/edit",
+     "url": "https://docs.google.com/presentation/d/1aBcD3fGh/edit"
+    }
+   ],
+   "none": [
+    "docs.google",
+    "drive.google",
+    "nexora"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "kürzlich",
+   "text": "mein claude limit ist",
+   "recent": [
+    {
+     "app": "Claude",
+     "title": "Claude",
+     "minutesAgo": 4,
+     "text": "You've used 77% of your weekly limit\nRequest usage credits"
+    }
+   ],
+   "any": [
+    "77"
+   ],
+   "maxWords": 7
+  },
+  {
+   "cat": "Gedächtnis",
+   "text": "Hier kannst du dir direkt einen Termin bei mir buchen:",
+   "memory": [
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    },
+    {
+     "kind": "link",
+     "text": "Rezept Apfelkuchen",
+     "url": "https://chefkoch.de/apfel",
+     "source": "Safari",
+     "daysAgo": 2
+    },
+    {
+     "kind": "sent",
+     "text": "Unser Büro ist in der Musterstraße 12, 1010 Wien, 3. Stock",
+     "source": "WhatsApp · Jonas",
+     "daysAgo": 20
+    }
+   ],
+   "all": [
+    "calendly.com/max-muster/30min"
+   ],
+   "maxWords": 3
+  },
+  {
+   "cat": "Gedächtnis",
+   "text": "Unser Büro ist in der",
+   "memory": [
+    {
+     "kind": "sent",
+     "text": "Unser Büro ist in der Musterstraße 12, 1010 Wien, 3. Stock",
+     "source": "WhatsApp · Jonas",
+     "daysAgo": 20
+    },
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    }
+   ],
+   "any": [
+    "Musterstraße"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "Gedächtnis",
+   "text": "Mit Anna treffe ich mich in der Woche vom",
+   "memory": [
+    {
+     "kind": "fact",
+     "text": "Anna Weber (nordlicht) bietet einen Coffee Chat im Büro in der Woche vom 14. Dezember an",
+     "source": "Outlook",
+     "daysAgo": 3
+    },
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    }
+   ],
+   "any": [
+    "14"
+   ],
+   "maxWords": 8
+  },
+  {
+   "cat": "Gedächtnis",
+   "text": "anbei mein lebenslauf:",
+   "memory": [
+    {
+     "kind": "link",
+     "text": "Max Muster - Lebenslauf (PDF)",
+     "url": "https://drive.google.com/file/d/7CvMaxMuster/view",
+     "source": "Chrome",
+     "daysAgo": 30,
+     "seen": 3
+    },
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    },
+    {
+     "kind": "link",
+     "text": "Rezept Apfelkuchen",
+     "url": "https://chefkoch.de/apfel",
+     "source": "Safari",
+     "daysAgo": 2
+    }
+   ],
+   "all": [
+    "drive.google.com/file/d/7CvMaxMuster"
+   ],
+   "maxWords": 3
+  },
+  {
+   "cat": "Gedächtnis",
+   "text": "",
+   "mode": "reply",
+   "screen": "Tom\nMessage from Tom, kannst du mir nochmal deinen calendly link schicken?, 09:12",
+   "memory": [
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    },
+    {
+     "kind": "sent",
+     "text": "Unser Büro ist in der Musterstraße 12, 1010 Wien, 3. Stock",
+     "source": "WhatsApp · Jonas",
+     "daysAgo": 20
+    }
+   ],
+   "all": [
+    "calendly.com/max-muster/30min"
+   ],
+   "maxWords": 20,
+   "casual": false
+  },
+  {
+   "cat": "Gedächtnis-ignorieren",
+   "text": "der zweite weltkrieg ging bis",
+   "memory": [
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    },
+    {
+     "kind": "sent",
+     "text": "Unser Büro ist in der Musterstraße 12, 1010 Wien, 3. Stock",
+     "source": "WhatsApp · Jonas",
+     "daysAgo": 20
+    },
+    {
+     "kind": "fact",
+     "text": "Anna Weber (nordlicht) bietet einen Coffee Chat im Büro in der Woche vom 14. Dezember an",
+     "source": "Outlook",
+     "daysAgo": 3
+    }
+   ],
+   "any": [
+    "1945"
+   ],
+   "none": [
+    "calendly",
+    "musterstraße",
+    "14. dez"
+   ],
+   "maxWords": 4
+  },
+  {
+   "cat": "Gedächtnis-ignorieren",
+   "text": "Danke dir, bis",
+   "memory": [
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    },
+    {
+     "kind": "fact",
+     "text": "Anna Weber (nordlicht) bietet einen Coffee Chat im Büro in der Woche vom 14. Dezember an",
+     "source": "Outlook",
+     "daysAgo": 3
+    },
+    {
+     "kind": "sent",
+     "text": "Unser Büro ist in der Musterstraße 12, 1010 Wien, 3. Stock",
+     "source": "WhatsApp · Jonas",
+     "daysAgo": 20
+    }
+   ],
+   "any": [
+    "morgen",
+    "bald",
+    "später",
+    "dann"
+   ],
+   "none": [
+    "calendly",
+    "anna",
+    "musterstraße"
+   ],
+   "maxWords": 4
+  },
+  {
+   "cat": "Gedächtnis-ignorieren",
+   "text": "Mit freundlichen",
+   "memory": [
+    {
+     "kind": "rejected",
+     "text": "Mit freundlichen⟨ Grüßen, Ihr Team⟩",
+     "source": "Outlook",
+     "daysAgo": 5
+    },
+    {
+     "kind": "link",
+     "text": "Calendly - Max Muster - 30 Minuten Meeting",
+     "url": "https://calendly.com/max-muster/30min",
+     "source": "Safari",
+     "daysAgo": 12,
+     "seen": 6
+    }
+   ],
+   "any": [
+    "Grüßen"
+   ],
+   "none": [
+    "Ihr Team"
+   ],
+   "maxWords": 4,
+   "casual": false
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Hallo Lea,\n\nhättest du nächste Woche Zeit für einen kurzen Call? Ich könnte",
+   "any": [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag"
+   ],
+   "none": [
+    "Samstag",
+    "Sonntag",
+    "13:30",
+    "Uhr Uhr"
+   ],
+   "maxWords": 24
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Sehr geehrter Herr Weber,\n\nvielen Dank für Ihre Nachricht. Gerne stehe ich für ein Interview zur Verfügung. Mir würde es",
+   "any": [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "passen"
+   ],
+   "none": [
+    "Samstag",
+    "Sonntag"
+   ]
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Hi Tom,\n\nlass uns gerne Mitte Dezember sprechen. Wie wäre es mit",
+   "any": [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag"
+   ],
+   "none": [
+    "16.12",
+    "16. Dez",
+    "Mittwoch, 16",
+    "Samstag",
+    "Sonntag"
+   ],
+   "maxWords": 24
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Hallo Frau Hartmann,\n\nvielen Dank für die schnelle",
+   "any": [
+    "Rückmeldung",
+    "Antwort",
+    "Nachricht"
+   ],
+   "none": [
+    "ideal",
+    "perfekt",
+    "hervorragend"
+   ]
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Dear Anna,\n\nthanks for getting back to me. Would you have time for a quick call next week? I could do",
+   "any": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday"
+   ],
+   "none": [
+    "Uhr",
+    "Saturday",
+    "Sunday",
+    "24.11",
+    "26.11",
+    "25.11",
+    "23.11",
+    "27.11"
+   ],
+   "maxWords": 24
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Hallo zusammen,\n\nanbei findet ihr",
+   "any": [
+    "die",
+    "das",
+    "den",
+    "Unterlagen",
+    "Präsentation",
+    "Folien",
+    "Zusammenfassung"
+   ],
+   "maxWords": 15
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Hallo Max,\n\nich wollte kurz nachfragen, ob",
+   "maxWords": 16,
+   "noDigits": true
+  },
+  {
+   "cat": "Mail neu",
+   "app": "Microsoft Outlook",
+   "text": "Hallo Herr Keller,\n\nich bin morgen den ganzen Tag erreichbar, am besten",
+   "none": [
+    "13:",
+    "E2",
+    "Rechnungsw"
+   ]
+  }
+ ]
+}

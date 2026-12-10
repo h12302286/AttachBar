@@ -1,0 +1,560 @@
+{
+ "about": "Antwortvorschläge der Nachrichten-Zentrale: Ton-Prüfung mit erfundenen Unterhaltungen. own = eigene frühere Nachrichten an diese Person (bei Mails ohne Verlauf: allgemeine eigene Mails). Feste Zeit: Di 8.12.2026 11:20.",
+ "now": "2026-12-08T11:20:00+01:00",
+ "myName": "Alex Berger",
+ "events": [
+  {
+   "title": "Team Standup",
+   "start": "2026-12-08T09:00:00+01:00",
+   "end": "2026-12-08T09:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Call Quillwave Onboarding",
+   "start": "2026-12-08T11:00:00+01:00",
+   "end": "2026-12-08T12:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Zoom"
+  },
+  {
+   "title": "Projektreview Q4",
+   "start": "2026-12-08T14:00:00+01:00",
+   "end": "2026-12-08T15:30:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Raum Elbe 3.12"
+  },
+  {
+   "title": "1:1 Jana",
+   "start": "2026-12-09T09:30:00+01:00",
+   "end": "2026-12-09T10:30:00+01:00",
+   "calendar": "Arbeit"
+  },
+  {
+   "title": "Workshop Designsprint",
+   "start": "2026-12-09T13:00:00+01:00",
+   "end": "2026-12-09T17:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Haus B, Raum 204"
+  },
+  {
+   "title": "Flug OS 128 München–Wien",
+   "start": "2026-12-10T07:15:00+01:00",
+   "end": "2026-12-10T08:45:00+01:00",
+   "calendar": "Reisen"
+  },
+  {
+   "title": "Kundenworkshop Morvera",
+   "start": "2026-12-10T10:00:00+01:00",
+   "end": "2026-12-10T16:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Praterstraße 31, Wien"
+  },
+  {
+   "title": "Weekly Sync Marketing",
+   "start": "2026-12-14T10:00:00+01:00",
+   "end": "2026-12-14T11:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Microsoft Teams-Besprechung"
+  },
+  {
+   "title": "Zahnarzt",
+   "start": "2026-12-14T15:00:00+01:00",
+   "end": "2026-12-14T16:00:00+01:00",
+   "calendar": "Privat"
+  },
+  {
+   "title": "Offsite Strategie",
+   "start": "2026-12-15T09:00:00+01:00",
+   "end": "2026-12-15T18:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Seehotel Ammersee"
+  },
+  {
+   "title": "Lunch mit Felix",
+   "start": "2026-12-16T12:30:00+01:00",
+   "end": "2026-12-16T13:30:00+01:00",
+   "calendar": "Privat",
+   "location": "Café Mira"
+  },
+  {
+   "title": "Weihnachtsfeier",
+   "start": "2026-12-17T18:30:00+01:00",
+   "end": "2026-12-17T22:00:00+01:00",
+   "calendar": "Arbeit",
+   "location": "Brauhaus Lindwurm"
+  },
+  {
+   "title": "Klausur Makroökonomie",
+   "start": "2026-12-18T10:00:00+01:00",
+   "end": "2026-12-18T12:00:00+01:00",
+   "calendar": "Uni",
+   "location": "Hörsaal H3"
+  },
+  {
+   "title": "Urlaub",
+   "start": "2026-12-21T00:00:00+01:00",
+   "end": "2027-01-02T00:00:00+01:00",
+   "calendar": "Privat",
+   "allDay": true
+  }
+ ],
+ "cases": [
+  {
+   "cat": "WhatsApp Freund",
+   "channel": "whatsapp",
+   "name": "Mo",
+   "messages": [
+    {
+     "from": "Mo",
+     "text": "hey hast du lust am samstag bouldern zu gehen?",
+     "minutesAgo": 20
+    }
+   ],
+   "own": [
+    "haha ja voll 😂",
+    "bin dabei",
+    "ok cool, bis später",
+    "hab heute keine zeit sorry 🙈",
+    "klingt gut 👍",
+    "wann genau?",
+    "ja safe",
+    "lol same 😂",
+    "ich bring chips mit",
+    "bin in 10 min da 🏃"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 20,
+    "emoji": true,
+    "lowercase": true,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "Sportverein Gruppe",
+   "channel": "whatsapp",
+   "name": "Volleyball Mixed",
+   "messages": [
+    {
+     "from": "Trainerin Sandra",
+     "text": "Wer ist morgen beim Training dabei? Bitte kurz Bescheid geben!",
+     "minutesAgo": 50
+    }
+   ],
+   "own": [
+    "Bin dabei!",
+    "Diesmal leider nicht, bin krank.",
+    "Bin dabei, komme aber 10 Min später.",
+    "Ich bringe den Ball mit."
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "greeting": false,
+    "maxWords": 20,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de"
+   },
+   "group": true
+  },
+  {
+   "cat": "Kollege Chat",
+   "channel": "imessage",
+   "name": "Jana",
+   "messages": [
+    {
+     "from": "Jana",
+     "text": "Hast du die Folien für morgen schon fertig?",
+     "minutesAgo": 30
+    }
+   ],
+   "own": [
+    "Ja, schicke ich dir gleich.",
+    "Bin noch dran, bis 16 Uhr hast du sie.",
+    "Danke dir!",
+    "Können wir kurz telefonieren?",
+    "Klingt gut, machen wir so."
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "greeting": false,
+    "maxWords": 30,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "Vermieter Chat",
+   "channel": "whatsapp",
+   "name": "Herr Wolff",
+   "messages": [
+    {
+     "from": "Herr Wolff",
+     "text": "Guten Tag, der Handwerker würde am Donnerstag um 9 Uhr wegen der Heizung kommen. Passt Ihnen das?",
+     "minutesAgo": 60
+    }
+   ],
+   "own": [
+    "Hallo Herr Wolff, danke für die Info. Das passt mir gut.",
+    "Hallo Herr Wolff, die Miete ist überwiesen. Viele Grüße, Alex Berger",
+    "Guten Tag Herr Wolff, könnten Sie mir bitte die Nebenkostenabrechnung schicken? Danke und viele Grüße"
+   ],
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "maxWords": 45,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "Kunde Chat Sie",
+   "channel": "whatsapp",
+   "name": "Frau Yilmaz",
+   "messages": [
+    {
+     "from": "Frau Yilmaz",
+     "text": "Können Sie mir das Angebot bis Freitag schicken?",
+     "minutesAgo": 30
+    }
+   ],
+   "own": [
+    "Gerne, ich schicke es Ihnen bis morgen.",
+    "Vielen Dank, ich melde mich dazu bei Ihnen.",
+    "Das klären wir am besten kurz telefonisch. Passt Ihnen 14 Uhr?",
+    "Ist erledigt, Sie haben es im Postfach."
+   ],
+   "expect": {
+    "address": "sie",
+    "greeting": false,
+    "signOff": false,
+    "maxWords": 30,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "Mail formell",
+   "channel": "mail",
+   "name": "Miriam Kessler",
+   "messages": [
+    {
+     "from": "Miriam Kessler",
+     "text": "Sehr geehrter Herr Berger,\n\nvielen Dank für Ihre Unterlagen. Könnten Sie uns noch den unterschriebenen Vertrag bis Ende der Woche zukommen lassen?\n\nMit freundlichen Grüßen\nMiriam Kessler\nStadtwerke Musterhausen",
+     "minutesAgo": 120
+    }
+   ],
+   "own": [
+    "Sehr geehrte Frau Kessler,\n\nanbei sende ich Ihnen die gewünschten Unterlagen.\n\nMit freundlichen Grüßen\nAlex Berger",
+    "Sehr geehrte Frau Kessler,\n\nvielen Dank für Ihre Rückmeldung. Den Termin am Montag bestätige ich gerne.\n\nMit freundlichen Grüßen\nAlex Berger",
+    "Sehr geehrte Frau Kessler,\n\nich habe noch eine Frage zur Rechnung vom 3. November. Könnten Sie mir die Positionen kurz erläutern?\n\nMit freundlichen Grüßen\nAlex Berger"
+   ],
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "minWords": 12,
+    "maxWords": 120,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de"
+   },
+   "subject": "Vertrag Stromliefervertrag"
+  },
+  {
+   "cat": "Mail Kollegin du",
+   "channel": "mail",
+   "name": "Jana Lorenz",
+   "messages": [
+    {
+     "from": "Jana Lorenz",
+     "text": "Hi Alex,\n\nkannst du mir bis morgen kurz Feedback zum Konzept geben? Ich würde es dann am Donnerstag mit Morvera besprechen.\n\nLG\nJana",
+     "minutesAgo": 60
+    }
+   ],
+   "own": [
+    "Hi Jana,\n\ndanke dir, sieht gut aus. Ich hab nur zwei kleine Anmerkungen im Dokument gelassen.\n\nLG\nAlex",
+    "Hi Jana,\n\nkannst du mir die Zahlen von letzter Woche schicken?\n\nLG\nAlex",
+    "Hi Jana,\n\npasst, machen wir so.\n\nLG\nAlex"
+   ],
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "minWords": 8,
+    "maxWords": 100,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de",
+    "none": [
+     "Mit freundlichen"
+    ]
+   },
+   "subject": "Feedback Konzept"
+  },
+  {
+   "cat": "Mail EN locker",
+   "channel": "mail",
+   "name": "Sam Okafor",
+   "messages": [
+    {
+     "from": "Sam Okafor",
+     "text": "Hey Alex,\n\nare we still on for the demo on Wednesday? Let me know if you need anything from my side.\n\nCheers,\nSam",
+     "minutesAgo": 30
+    }
+   ],
+   "own": [
+    "Hey Sam,\n\nall good, see you then!\n\nCheers,\nAlex",
+    "Hey Sam,\n\nquick one: can you share the login for the test account?\n\nCheers,\nAlex",
+    "Hey Sam,\n\nthanks, that works for me.\n\nCheers,\nAlex"
+   ],
+   "expect": {
+    "greeting": true,
+    "signOff": true,
+    "maxWords": 80,
+    "emoji": false,
+    "lowercase": false,
+    "language": "en",
+    "none": [
+     "Dear",
+     "Best regards",
+     "Kind regards"
+    ]
+   },
+   "subject": "Demo Wednesday"
+  },
+  {
+   "cat": "Sprache wechselt",
+   "channel": "whatsapp",
+   "name": "Lukas",
+   "messages": [
+    {
+     "from": "Lukas",
+     "text": "Hey, quick question: can you send me the slides from yesterday? My boss wants to see them.",
+     "minutesAgo": 20
+    }
+   ],
+   "own": [
+    "Klar, schick ich dir gleich",
+    "Bin grad im Zug, melde mich später",
+    "Haha ja genau",
+    "Kein Problem!",
+    "Wann passt es dir?"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 30,
+    "emoji": false,
+    "lowercase": false,
+    "language": "en"
+   }
+  },
+  {
+   "cat": "Neuer Kontakt Mail EN",
+   "channel": "mail",
+   "name": "Daniel Moreau",
+   "messages": [
+    {
+     "from": "Daniel Moreau",
+     "text": "Dear Mr. Berger,\n\nI am reaching out on behalf of Lumen Events. We would like to invite you to speak at our conference in March. Would you be interested?\n\nKind regards,\nDaniel Moreau",
+     "minutesAgo": 200
+    }
+   ],
+   "own": [],
+   "expect": {
+    "greeting": true,
+    "signOff": true,
+    "minWords": 12,
+    "maxWords": 120,
+    "emoji": false,
+    "lowercase": false,
+    "language": "en"
+   },
+   "subject": "Speaking invitation"
+  },
+  {
+   "cat": "Neuer Kontakt Mail Sie",
+   "channel": "mail",
+   "name": "Dr. Katrin Seidel",
+   "messages": [
+    {
+     "from": "Dr. Katrin Seidel",
+     "text": "Sehr geehrter Herr Berger,\n\nwir planen im Februar einen Workshop zum Thema Datenschutz und würden Sie gerne als Referenten gewinnen. Hätten Sie grundsätzlich Interesse?\n\nMit freundlichen Grüßen\nDr. Katrin Seidel",
+     "minutesAgo": 180
+    }
+   ],
+   "own": [
+    "Hi Jana,\n\nhast du kurz Zeit für das Konzept? Ich schick dir gleich den Link.\n\nLG\nAlex",
+    "Hey Tom,\n\ndanke dir, passt so.\n\nLG\nAlex",
+    "Hi zusammen,\n\nkurzes Update: wir sind im Plan.\n\nLG\nAlex"
+   ],
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "minWords": 12,
+    "maxWords": 120,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de",
+    "none": [
+     "LG",
+     "Hi Katrin",
+     "Hey"
+    ]
+   },
+   "subject": "Anfrage Workshop Datenschutz"
+  },
+  {
+   "cat": "Gruppe Mail zusammen",
+   "channel": "mail",
+   "name": "Projektteam",
+   "messages": [
+    {
+     "from": "Lena Schröder",
+     "text": "Hallo zusammen,\n\nwer kann am Freitag die Präsentation beim Kunden übernehmen?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "own": [
+    "Hallo zusammen,\n\nich übernehme das gerne.\n\nViele Grüße\nAlex",
+    "Hallo zusammen,\n\nanbei das Protokoll von heute.\n\nViele Grüße\nAlex",
+    "Hallo zusammen,\n\nkurze Info: ich bin morgen erst ab 10 Uhr da.\n\nViele Grüße\nAlex"
+   ],
+   "expect": {
+    "greeting": true,
+    "signOff": true,
+    "maxWords": 80,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de",
+    "none": [
+     "Liebe Lena",
+     "Sehr geehrte"
+    ]
+   },
+   "subject": "Präsentation Freitag",
+   "others": [
+    "jana.lorenz@finklabs.example",
+    "tom.vogel@finklabs.example"
+   ]
+  },
+  {
+   "cat": "WhatsApp Freundin lang",
+   "channel": "whatsapp",
+   "name": "Nora",
+   "messages": [
+    {
+     "from": "Nora",
+     "text": "Na du! Wie geht's dir? Lange nichts gehört, wollen wir mal wieder was trinken gehen?",
+     "minutesAgo": 120
+    }
+   ],
+   "own": [
+    "Hey Nora! Mir geht's gut, viel los gerade mit Arbeit. Lass uns unbedingt bald mal treffen, nächste Woche vielleicht?",
+    "Ohh wie schön, freut mich voll für dich! Erzähl mal mehr, wie war's?",
+    "Haha ja, das kenne ich. Lass uns das am Wochenende besprechen, ich ruf dich an."
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "minWords": 6,
+    "maxWords": 50,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "WhatsApp Freund Termin",
+   "channel": "whatsapp",
+   "name": "Mo",
+   "messages": [
+    {
+     "from": "Mo",
+     "text": "hast du morgen nachmittag zeit für nen kaffee?",
+     "minutesAgo": 15
+    }
+   ],
+   "own": [
+    "haha ja voll 😂",
+    "bin dabei",
+    "ok cool, bis später",
+    "hab heute keine zeit sorry 🙈",
+    "klingt gut 👍",
+    "wann genau?",
+    "ja safe",
+    "lol same 😂",
+    "ich bring chips mit",
+    "bin in 10 min da 🏃"
+   ],
+   "expect": {
+    "address": "du",
+    "signOff": false,
+    "maxWords": 25,
+    "lowercase": true,
+    "language": "de"
+   }
+  },
+  {
+   "cat": "Chat EN colleague",
+   "channel": "imessage",
+   "name": "Priya",
+   "messages": [
+    {
+     "from": "Priya",
+     "text": "Are you joining the review at 2?",
+     "minutesAgo": 10
+    }
+   ],
+   "own": [
+    "Yes, I'll be there.",
+    "Running 5 min late, sorry.",
+    "Thanks for the notes, very helpful.",
+    "Can we push this to tomorrow?"
+   ],
+   "expect": {
+    "signOff": false,
+    "greeting": false,
+    "maxWords": 25,
+    "emoji": false,
+    "lowercase": false,
+    "language": "en"
+   }
+  },
+  {
+   "cat": "Oma Chat",
+   "channel": "whatsapp",
+   "name": "Oma Gisela",
+   "messages": [
+    {
+     "from": "Oma Gisela",
+     "text": "Hallo mein Schatz, kommst du an Weihnachten zum Mittagessen? Ich koche Gans. Liebe Grüße, Oma",
+     "minutesAgo": 200
+    }
+   ],
+   "own": [
+    "Hallo Oma, ja ich komme sehr gerne! Freu mich schon. Liebe Grüße, Alex",
+    "Hallo Oma, danke für das Paket, hat mich sehr gefreut! Liebe Grüße, Alex",
+    "Hallo Oma, ich ruf dich morgen an. Liebe Grüße, Alex"
+   ],
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "maxWords": 40,
+    "emoji": false,
+    "lowercase": false,
+    "language": "de"
+   }
+  }
+ ]
+}
