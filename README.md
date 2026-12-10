@@ -8,7 +8,20 @@ It lives in the menu bar, works in every app, and keeps your data on your Mac.
 [![Latest release](https://img.shields.io/github/v/release/h12302286/AttachBar)](https://github.com/h12302286/AttachBar/releases/latest)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue)
 
-![Message Center](docs/message-center.png)
+<p align="center">
+  <img src="docs/reply.png" width="49%" alt="Three replies in your tone, right above the WhatsApp input field">
+  <img src="docs/rewrite.png" width="49%" alt="Improve any selected text with ⌥R">
+</p>
+
+**Highlights**
+
+- **Writes like you.** It learns from your own sent messages how you write with each person: language,
+  length, Du or Sie, greetings, emojis. Replies sound like you, not like a chatbot.
+- **Works everywhere.** Any text field in any app: WhatsApp, Messages, Mail, Outlook, Slack, Notion, the browser.
+- **Knows your context.** Your calendar, contacts, the chat that is open and what you just read, so a
+  suggested time is really free and an address is really the right one.
+- **Your data stays on your Mac.** Messages are read locally. Only the text needed for one suggestion goes to
+  the AI provider you choose, with your own key.
 
 ## Install
 
@@ -30,6 +43,11 @@ curl -fsSL https://raw.githubusercontent.com/h12302286/AttachBar/main/scripts/in
 **Option C: build it yourself.** See [Build from source](#build-from-source).
 
 ### First launch: two minutes of setup
+
+<p align="center">
+  <img src="docs/setup-permissions.png" width="49%" alt="Setup: permissions with live status">
+  <img src="docs/setup-style.png" width="49%" alt="Setup: what AttachBar learned about your writing style">
+</p>
 
 AttachBar opens a short setup guide:
 
@@ -65,21 +83,31 @@ Suggestions are grounded in what is actually going on:
 It stays quiet where it would get in the way: terminals, code in editors, password fields, finished sentences.
 
 ### ⌥⌘M Message Center
+
+![Message Center with conversations waiting for a reply](docs/message-center.png)
+
 All conversations that are waiting for your reply, from WhatsApp, iMessage, Apple Mail and Outlook
 (Microsoft 365), in one window. For each one AttachBar suggests three replies **in the tone you use with that
 person on that channel**: greeting, sign-off, Du or Sie, length, emojis. Pick one, edit it, send it, with
 five seconds to undo.
 
 ### Three replies right in WhatsApp and Messages
+
+<img src="docs/reply.png" width="520" alt="Reply card with three suggestions">
+
 Open a chat with an unanswered message and three replies appear above the input field, written with the whole
-conversation in mind and in your tone with that person. **↑↓** to choose, **Tab** or **⌥1 to ⌥3** to insert,
-**esc** to dismiss. The reply flows in with a glowing edge around the field.
+conversation in mind and in your tone with that person. **↑↓** to choose, **Return**, **Tab** or **⌥1 to ⌥3**
+to insert, **esc** to dismiss. After esc the card stays closed in that chat until you press **Tab** in the
+empty field. You can drag the card anywhere; it remembers the spot (double-click resets it).
 
 ### Replies that are ready before you start
 New mails get a reply drafted in the background. When you hit Reply in Outlook or Apple Mail, the draft is
 already there. Tab to take it.
 
 ### ⌥T Translate anything you select
+
+<img src="docs/translate.png" width="460" alt="Translation card for a selected word">
+
 Select a word or a paragraph in any app and press **⌥T**. A small card appears right at the selection: the best
 translation for this context (not word for word), alternatives with a different nuance, synonyms, a one-line
 meaning and an example. **Tab** replaces the selection in text fields (or copies), **⌥1 to ⌥3** takes an
@@ -87,6 +115,9 @@ alternative, a click copies any word, **esc** closes. It translates into your sy
 already in your language into English. You can pick another target language in Settings.
 
 ### ⌥R Improve anything you select
+
+<img src="docs/rewrite.png" width="520" alt="Improved text with highlighted changes and alternatives">
+
 Select a sentence, a paragraph or a whole mail and press **⌥R**. You get a better worded version with spelling
 and grammar fixed, in the same language, tone and structure, with every changed word highlighted. **↑↓** to
 choose between the improved version, *only corrected* (your wording, just the mistakes fixed), a shorter one

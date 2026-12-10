@@ -64,7 +64,11 @@ final class Translator {
     // MARK: Ablauf
 
     /// Vorschau ohne echte Markierung (Diagnose).
-    func preview(text: String, context: String, rect: CGRect) {
+    func preview(text: String, context: String, rect: CGRect, canned: TranslationResult? = nil) {
+        if let canned {
+            let (native, _) = TranslatePrompt.languages(setting: AppSettings.shared.translateTarget, preferred: Locale.preferredLanguages)
+            cache["\(native)|\(text)|\(context.prefix(300))"] = canned
+        }
         show(Selection(text: text, context: context, rect: rect, editable: true, app: "Preview"))
     }
 

@@ -16,6 +16,9 @@ permissions:
 jobs:
   release:
     runs-on: macos-15
+    env:
+      # Calendar tests use fixed local times
+      TZ: Europe/Berlin
     steps:
       - uses: actions/checkout@v4
       - name: Version

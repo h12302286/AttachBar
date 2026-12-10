@@ -14,6 +14,10 @@ public struct StyleSummary: Equatable, Sendable {
     public var people: Int
     public var lines: [Line]
 
+    public init(messages: Int, conversations: Int, people: Int, lines: [Line]) {
+        self.messages = messages; self.conversations = conversations; self.people = people; self.lines = lines
+    }
+
     static let languageNames = ["de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian"]
 
     /// `own`: all own messages (newest last), `perConversation`: own message count per conversation.

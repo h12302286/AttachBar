@@ -50,7 +50,8 @@ final class Rewriter {
     }
 
     /// Vorschau ohne echte Markierung (Diagnose).
-    func preview(text: String, rect: CGRect) {
+    func preview(text: String, rect: CGRect, canned: RewriteResult? = nil) {
+        if let canned { cache[text] = canned }
         show(Translator.Selection(text: text, context: "", rect: rect, editable: true, app: "Preview"))
     }
 

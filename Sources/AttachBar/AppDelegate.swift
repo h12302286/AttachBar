@@ -101,9 +101,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let n = i + 1 < CommandLine.arguments.count ? Int(CommandLine.arguments[i + 1]) ?? 0 : 0
             let m = SetupWindowController.shared.model
             if n == 3 {
-                m.learn = .finished(StyleSummary.make(own: ["hey wie gehts dir", "bin gleich da 😂", "ok passt", "hey hab ich dir geschickt 👍", "danke dir!", "hey kommst du heute"],
-                                                      perConversation: [12, 8, 3, 30],
-                                                      profile: ToneProfile.build(from: ["hey wie gehts dir", "bin gleich da 😂", "ok passt", "hey hab ich dir geschickt 👍", "danke dir!", "hey kommst du heute"])))
+                // Erfundenes Beispiel für Produktbilder
+                m.learn = .finished(StyleSummary(messages: 4812, conversations: 186, people: 41, lines: [
+                    .init("globe", "You mostly write in English."),
+                    .init("text.alignleft", "You write short, to-the-point messages (typically 9 words)."),
+                    .init("textformat.abc", "You often start in lowercase, chat style."),
+                    .init("face.smiling", "18% of your messages have emojis, most often 😂 🙏 🎉."),
+                    .init("hand.wave", "Usually you open with \"Hey\" and sign off with \"Cheers\"."),
+                    .init("person.2", "AttachBar learned your tone with 41 people separately."),
+                ]))
             }
             SetupWindowController.shared.showBehind(step: SetupController.Step(rawValue: n) ?? .welcome)
         }
@@ -111,7 +117,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let s = NSScreen.main?.frame ?? .zero
             let text = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1]
                 : "Hallo zusammen, ich wollte nochmal nachfragen ob ihr die unterlagen schon bekommen habt, wen nicht schicke ich sie gerne nochmal. Bescheid geben wäre super."
-            rewriter.preview(text: text, rect: CGRect(x: s.midX - 250, y: s.midY + 100, width: 500, height: 36))
+            let canned = CommandLine.arguments.contains("--canned") ? RewriteResult(language: "en",
+                improved: "Hi, I wanted to follow up on the proposal. Did you have a chance to look at it? Happy to jump on a call this week if that's easier for you.",
+                corrected: "Hey, I wanted to follow up on the proposal, did you have a chance to look at it? Happy to jump on a call this week if that's easier for you.",
+                variants: [.init(label: "Shorter", text: "Quick follow-up on the proposal: have you had a chance to look? Happy to talk this week."),
+                           .init(label: "More formal", text: "I wanted to follow up on the proposal. Have you had an opportunity to review it? I would be glad to arrange a call this week.")],
+                notes: ["\"did you had\" → \"did you have\"", "Added missing apostrophe", "Split the run-on sentence"]) : nil
+            rewriter.preview(text: text, rect: CGRect(x: s.midX - 250, y: s.midY + 100, width: 500, height: 36), canned: canned)
         }
         // Diagnose: --rewrite-debug "Text" gibt die verbesserte Fassung aus und beendet sich
         if let i = CommandLine.arguments.firstIndex(of: "--rewrite-debug"), i + 1 < CommandLine.arguments.count {
@@ -133,8 +145,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if CommandLine.arguments.contains("--translate-preview") {
             let s = NSScreen.main?.frame ?? .zero
+            let canned = CommandLine.arguments.contains("--canned") ? TranslationResult(source: "en", target: "de",
+                translation: "die Unumkehrbarkeit", alternatives: ["die Irreversibilität", "die Unwiederbringlichkeit"],
+                synonyms: ["irreversibility", "permanence", "finality"], meaning: "dass ein Schaden nicht mehr rückgängig zu machen ist",
+                example: "The irremediability of the damage made the decision urgent.") : nil
             translator.preview(text: "irremediability", context: "Rank risks by scale, scope and irremediability.",
-                               rect: CGRect(x: s.midX - 60, y: s.midY + 100, width: 120, height: 18))
+                               rect: CGRect(x: s.midX - 60, y: s.midY + 100, width: 120, height: 18), canned: canned)
         }
         // Diagnose: --latency-debug misst Laden (Chats, Apple Mail, Outlook) und eine Antwort für den neuesten offenen
         // Chat (nur Zeiten und Anzahl, keine Inhalte; nichts wird gesendet)
@@ -202,7 +218,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             previewKeep = [ui, glow]
             let s = NSScreen.main?.frame ?? .zero
             let field = CGRect(x: s.midX - 380, y: s.minY + 160, width: 760, height: 36)
-            ui.show([.init(label: "Celebrate", text: "Hey Lena,\nglückwunsch du maschine 🎉 wie lief statistik? Ich will alles hören, am besten heute Abend bei einem Getränk."),
+            let english = CommandLine.arguments.contains("--canned")
+            ui.show(english
+                    ? [.init(label: "Celebrate", text: "Lena!! you passed stats 🎉 so proud of you, drinks tonight are on me"),
+                       .init(label: "Ask how", text: "omg congrats! how was the second question, as bad as everyone said?"),
+                       .init(label: "Plan", text: "we're celebrating tonight, 8pm at the usual place?")]
+                    : [.init(label: "Celebrate", text: "Hey Lena,\nglückwunsch du maschine 🎉 wie lief statistik? Ich will alles hören, am besten heute Abend bei einem Getränk."),
                      .init(label: "Ask how", text: "und wie lief die klausur? erzähl! War die zweite Aufgabe so schwer wie alle gesagt haben?"),
                      .init(label: "Plan", text: "heute abend wird gefeiert, ich lad dich ein")],
                     name: "Lena", field: field, caret: nil)

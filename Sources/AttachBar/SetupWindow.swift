@@ -273,8 +273,9 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Picker("", selection: Binding(get: { model.settings.assistantProvider },
                                               set: { model.settings.assistantProvider = $0; model.refresh(); model.onProviderChange() })) {
-                    Text("Google Gemini").tag("gemini")
-                    Text("Anthropic Claude").tag("claude")
+                    Text("Gemini").tag("gemini")
+                    Text("Vertex AI").tag("vertex")
+                    Text("Claude").tag("claude")
                     Text("Local only").tag("local")
                 }
                 .pickerStyle(.segmented).labelsHidden()
@@ -284,8 +285,9 @@ struct SetupView: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 default:
                     let claude = model.settings.assistantProvider == "claude"
+                    let vertex = model.settings.assistantProvider == "vertex"
                     HStack {
-                        SecureField(model.hasKey ? "Key saved in your Keychain" : (claude ? "Anthropic API key" : "Google AI Studio API key"),
+                        SecureField(model.hasKey ? "Key saved in your Keychain" : (claude ? "Anthropic API key" : vertex ? "Google Cloud API key (Vertex AI)" : "Google AI Studio API key"),
                                     text: $model.keyDraft)
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { model.saveKey() }
@@ -294,8 +296,10 @@ struct SetupView: View {
                     if model.hasKey {
                         Label("Ready", systemImage: "checkmark.circle.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(.green)
                     }
-                    Button(claude ? "Get a key at console.anthropic.com" : "Get a free key at aistudio.google.com") {
-                        model.open(claude ? "https://console.anthropic.com/settings/keys" : "https://aistudio.google.com/apikey")
+                    Button(claude ? "Get a key at console.anthropic.com" : vertex ? "Create a key in the Google Cloud Console (Vertex AI API enabled)"
+                           : "Get a free key at aistudio.google.com") {
+                        model.open(claude ? "https://console.anthropic.com/settings/keys" : vertex ? "https://console.cloud.google.com/apis/credentials"
+                                   : "https://aistudio.google.com/apikey")
                     }
                     .buttonStyle(.link).font(.system(size: 12))
                     Text("The key is stored in your macOS Keychain. To write a suggestion, AttachBar sends the relevant text (for example the open chat) to the provider you chose, nothing else.")
@@ -327,7 +331,7 @@ struct SetupView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("\(s.messages) of your messages in \(s.conversations) conversations")
+                        Text("\(s.messages.formatted()) of your messages in \(s.conversations.formatted()) conversations")
                             .font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
                         ForEach(Array(s.lines.enumerated()), id: \.offset) { _, l in
                             HStack(alignment: .top, spacing: 10) {
