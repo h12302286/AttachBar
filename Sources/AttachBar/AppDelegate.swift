@@ -97,6 +97,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { self?.rewriter.trigger() }
             } : nil
         }
+        if CommandLine.arguments.contains("--menu-preview") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.statusItem.showPanel() }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--settings-preview") {
+            let name = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : "general"
+            settingsWindow.show(indexer: indexer, assistant: assistant, page: SettingsPage(rawValue: name) ?? .general, activate: false)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--setup-preview") {
             let n = i + 1 < CommandLine.arguments.count ? Int(CommandLine.arguments[i + 1]) ?? 0 : 0
             let m = SetupWindowController.shared.model

@@ -62,6 +62,18 @@ AttachBar opens a short setup guide:
 
 You can run the setup again any time from the menu bar icon → *Setup …*.
 
+### The menu bar panel
+
+<p align="center">
+  <img src="docs/menu.png" width="40%" alt="Menu bar panel with status, pause and tool tiles">
+  <img src="docs/settings.png" width="58%" alt="Settings with a sidebar of categories">
+</p>
+
+Click the paperclip in the menu bar: status and the active AI model at a glance, **Pause** for everything,
+each tool as a tile you switch on or off with one click, and quick access to the Message Center and the
+quick picker. **Settings** are sorted into pages (General, AI model, Writing, Shortcuts, Knowledge, Memory,
+Connections, Files & images), with live permission status and your API key shown as saved or missing.
+
 ### Updating
 
 Download the new release (or run the one-liner again). Because releases are not signed with an Apple

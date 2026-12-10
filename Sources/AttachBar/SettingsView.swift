@@ -2,11 +2,81 @@ import SwiftUI
 import AppKit
 import AttachBarCore
 
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case general, model, writing, shortcuts, knowledge, memory, connections, files
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .model: "AI model"
+        case .writing: "Writing"
+        case .shortcuts: "Shortcuts"
+        case .knowledge: "Knowledge"
+        case .memory: "Memory"
+        case .connections: "Connections"
+        case .files: "Files & images"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .model: "cpu.fill"
+        case .writing: "text.cursor"
+        case .shortcuts: "command"
+        case .knowledge: "books.vertical.fill"
+        case .memory: "brain.head.profile"
+        case .connections: "link"
+        case .files: "folder.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .general: .gray
+        case .model: .purple
+        case .writing: .blue
+        case .shortcuts: .indigo
+        case .knowledge: .orange
+        case .memory: .pink
+        case .connections: .green
+        case .files: .teal
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .general: "Startup, pause and the permissions AttachBar needs."
+        case .model: "Which AI writes your suggestions, and what is sent to it."
+        case .writing: "Completion while you type and reply suggestions in chats."
+        case .shortcuts: "Quick picker, ⌥T translate and ⌥R improve."
+        case .knowledge: "What AttachBar may look at to make suggestions fit."
+        case .memory: "What is remembered on this Mac, and for how long."
+        case .connections: "Claude app, Microsoft 365 mail and the Chrome extension."
+        case .files: "Image analysis, folders and keywords for the quick picker."
+        }
+    }
+}
+
+/// Farbiges Symbol wie in den Systemeinstellungen.
+struct PageIcon: View {
+    let page: SettingsPage
+    var size: CGFloat = 20
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+            .fill(page.color.gradient)
+            .frame(width: size, height: size)
+            .overlay(Image(systemName: page.symbol).font(.system(size: size * 0.52, weight: .semibold)).foregroundStyle(.white))
+    }
+}
+
+final class SettingsNavigation: ObservableObject {
+    @Published var page: SettingsPage = .general
+}
+
 struct SettingsView: View {
     @ObservedObject var settings = AppSettings.shared
     @ObservedObject var indexer: ImageIndexer
     let assistant: AssistantController
     @ObservedObject var assistantState: AssistantState
+    @ObservedObject var nav: SettingsNavigation
     @State private var googleKeyDraft = ""
     @State private var hasGoogleKey = AppSettings.shared.googleAPIKey != nil
     @State private var anthropicKeyDraft = ""
@@ -19,6 +89,7 @@ struct SettingsView: View {
     @State private var saveMessage: String?
     @State private var launchAtLogin = AppSettings.shared.launchAtLogin
     @State private var trusted = Permissions.isTrusted
+    @State private var diskAccess = false
     @State private var bridgeCount = ExtensionBridge.shared.connectedBrowserPids.count
 
     private func openPrivacy(_ anchor: String) {
@@ -28,229 +99,300 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section("General") {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, v in
-                        settings.launchAtLogin = v
-                        launchAtLogin = settings.launchAtLogin
-                    }
-                Toggle("Also paste images as image data", isOn: $settings.pasteImagesAsData)
-                Text("Only turn this on if Claude does not accept pasted image files.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Label(trusted ? "Accessibility: granted" : "Accessibility: missing",
-                          systemImage: trusted ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(trusted ? .green : .orange)
-                    Spacer()
-                    if !trusted { Button("Grant …") { Permissions.showOnboarding() } }
+        NavigationSplitView {
+            List(selection: Binding(get: { nav.page }, set: { if let p = $0 { nav.page = p } })) {
+                ForEach(SettingsPage.allCases) { page in
+                    Label { Text(page.title) } icon: { PageIcon(page: page) }
+                        .padding(.vertical, 2)
+                        .tag(page)
                 }
             }
-
-            Section("Image content") {
-                Toggle("Analyze images locally (Apple Vision: objects, text, stickers)", isOn: $settings.visionEnabled)
-                Text(indexer.status).font(.caption).foregroundStyle(.secondary)
-                Toggle("Also have Claude describe them", isOn: $settings.claudeEnabled)
-                    .onChange(of: settings.claudeEnabled) { _, _ in indexer.resetClaude() }
-                if settings.claudeEnabled {
-                    Text("The newest images (up to 40 per pass) are sent to Anthropic at reduced size. Descriptions are stored locally.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack {
-                        SecureField(hasAPIKey ? "API key saved" : "Anthropic API key (sk-ant-…)", text: $apiKeyDraft)
-                        Button("Save") {
-                            settings.claudeAPIKey = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                            apiKeyDraft = ""
-                            hasAPIKey = settings.claudeAPIKey != nil
-                            indexer.resetClaude()
-                        }.disabled(apiKeyDraft.isEmpty)
-                        if hasAPIKey {
-                            Button("Delete") { settings.claudeAPIKey = nil; hasAPIKey = false }
+            .navigationSplitViewColumnWidth(190)
+        } detail: {
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        PageIcon(page: nav.page, size: 38)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(nav.page.title).font(.title2.weight(.semibold))
+                            Text(nav.page.subtitle).font(.callout).foregroundStyle(.secondary)
                         }
                     }
-                    TextField("Model", text: $settings.claudeModel)
-                    if let s = indexer.claudeStatus { Text(s).font(.caption).foregroundStyle(.secondary) }
+                    .padding(.vertical, 4)
                 }
+                page(nav.page)
             }
+            .formStyle(.grouped)
+            .id(nav.page)
+            .navigationTitle(nav.page.title)
+        }
+        .frame(minWidth: 780, idealWidth: 780, minHeight: 560, idealHeight: 620)
+        .onAppear {
+            hostBrowsers = NativeHostInstaller.install()
+            assistantState.refreshAccess(calendar: assistant.calendar, contacts: assistant.contacts)
+            refreshPermissions()
+            // Schlüssel werden beim Start im Hintergrund geladen: Stand beim Öffnen neu lesen
+            hasGoogleKey = settings.googleAPIKey != nil
+            hasAPIKey = settings.claudeAPIKey != nil
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in refreshPermissions() }
+    }
 
-            Section("Writing assistant") {
-                Toggle("Complete words and sentences (in all apps)", isOn: $settings.assistantEnabled)
-                    .onChange(of: settings.assistantEnabled) { _, on in if on { assistant.requestAccessIfNeeded() } }
-                Text("After a short pause in typing, the continuation appears in gray after the cursor. ⇥ accepts all of it, ⌥→ only the next word, esc hides it. Password fields are never read, text is never stored.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Picker("Write with", selection: $settings.assistantProvider) {
-                    Text("Google Gemini (AI Studio)").tag("gemini")
-                    Text("Google Cloud Vertex AI (uses GCP credits)").tag("vertex")
-                    Text("Anthropic Claude").tag("claude")
-                    Text("Local only (nothing leaves the Mac)").tag("local")
-                }
-                .onChange(of: settings.assistantProvider) { _, _ in assistant.resetProvider() }
-                if settings.assistantProvider == "gemini" || settings.assistantProvider == "vertex" {
-                    HStack {
-                        SecureField(hasGoogleKey ? "Google API key saved"
-                                    : settings.assistantProvider == "vertex" ? "API key from the Google Cloud Console"
-                                    : "Google API key (AI Studio)", text: $googleKeyDraft)
-                        Button("Save") {
-                            settings.googleAPIKey = googleKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                            googleKeyDraft = ""
-                            hasGoogleKey = settings.googleAPIKey != nil
-                            assistant.resetProvider()
-                        }.disabled(googleKeyDraft.isEmpty)
-                        if hasGoogleKey { Button("Delete") { settings.googleAPIKey = nil; hasGoogleKey = false } }
-                    }
-                    TextField("Model", text: $settings.geminiModel)
-                    if settings.assistantProvider == "vertex" {
-                        Text("Key from Console → APIs & Services → Credentials. The Vertex AI API must be enabled. Billed against your GCP credits.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if settings.assistantProvider == "claude" {
-                    HStack {
-                        SecureField(hasAPIKey ? "Anthropic API key saved" : "Anthropic API key (sk-ant-…)", text: $anthropicKeyDraft)
-                        Button("Save") {
-                            settings.claudeAPIKey = anthropicKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                            anthropicKeyDraft = ""
-                            hasAPIKey = settings.claudeAPIKey != nil
-                            assistant.resetProvider()
-                        }.disabled(anthropicKeyDraft.isEmpty)
-                    }
-                    TextField("Model", text: $settings.claudeModel)
-                }
-                if settings.assistantProvider != "local" {
-                    Text("What gets sent: the last sentences before the cursor, the visible text of the current window, and matching context lines (events, reminders, contacts, files, mail, recently viewed windows). Nothing is stored on disk.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Toggle("Suggest replies when a chat message arrives and the field is empty", isOn: $settings.assistantReplies)
-                Toggle("Prepare replies to new mails in the background (reply in Outlook or Mail starts with a draft in your tone)", isOn: $settings.prepareReplies)
-                Toggle("Stronger model for replies and tricky sentences (uses a bit more credit)", isOn: $settings.assistantSmart)
-                Text("Knowledge for suggestions").font(.caption.weight(.semibold))
-                Toggle("Visible text in the current window (chat history, open mail, web page)", isOn: $settings.assistantUseScreen)
-                Toggle("Short-term memory: recently viewed windows, pages, copied text, and your own sent messages", isOn: $settings.assistantUseHistory)
-                    .onChange(of: settings.assistantUseHistory) { _, on in if !on { assistant.activity.forget() } }
-                Text("In memory only, expires after 20 minutes, cleared when the Mac locks. No keystroke logging.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("All open browser tabs (title and address; macOS asks once per browser)", isOn: $settings.assistantUseTabs)
-                Toggle("Reminders", isOn: $settings.assistantUseReminders)
-                    .onChange(of: settings.assistantUseReminders) { _, on in if on { assistant.requestAccessIfNeeded() } }
-                Toggle("Search files (runs in the background)", isOn: $settings.assistantUseFiles)
-                HStack {
-                    Toggle("Calendar", isOn: $settings.assistantUseCalendar)
-                        .onChange(of: settings.assistantUseCalendar) { _, on in if on { assistant.requestAccessIfNeeded() } }
-                    if settings.assistantUseCalendar && !assistantState.calendarAccess {
-                        Button("Allow access …") { openPrivacy("Privacy_Calendars"); assistant.requestAccessIfNeeded() }
-                    }
-                }
-                HStack {
-                    Toggle("Search Apple Mail (runs in the background)", isOn: $settings.assistantUseMail)
-                    if settings.assistantUseMail {
-                        Button("Full Disk Access …") { openPrivacy("Privacy_AllFiles") }
-                    }
-                }
-                HStack {
-                    Toggle("Contacts", isOn: $settings.assistantUseContacts)
-                        .onChange(of: settings.assistantUseContacts) { _, on in if on { assistant.requestAccessIfNeeded() } }
-                    if settings.assistantUseContacts && !assistantState.contactsAccess {
-                        Button("Allow access …") { openPrivacy("Privacy_Contacts"); assistant.requestAccessIfNeeded() }
-                    }
-                }
-                TextField("Never in these apps (bundle IDs)", text: $excludedDraft)
-                    .onSubmit {
-                        settings.assistantExcluded = excludedDraft.split(separator: ",")
-                            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                    }
-                Text("Status: \(assistantState.status)").font(.caption).foregroundStyle(.secondary)
-            }
-            .onAppear { assistantState.refreshAccess(calendar: assistant.calendar, contacts: assistant.contacts) }
+    private func refreshPermissions() {
+        trusted = Permissions.isTrusted
+        diskAccess = MessageSources.access(MessageSources.iMessageDB) == .ok || MessageSources.access(MessageSources.whatsAppDB) == .ok
+        bridgeCount = ExtensionBridge.shared.connectedBrowserPids.count
+    }
 
-            Section("Memory") {
-                MemorySettingsView(memory: assistant.longMemory)
-            }
-            Section("Quick picker") {
-                Picker("Shortcut", selection: $settings.pickerHotkey) {
-                    ForEach(HotKeyPreset.all) { Text($0.label).tag($0.id) }
-                }
-                if let err = settings.hotkeyError {
-                    Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
-                }
-                Text("Opens a search window in any app. ↩ inserts the file: in the Open dialog, on web pages via the Chrome extension, otherwise by pasting (⌘V).")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+    @ViewBuilder private func page(_ page: SettingsPage) -> some View {
+        switch page {
+        case .general: generalPage
+        case .model: modelPage
+        case .writing: writingPage
+        case .shortcuts: shortcutsPage
+        case .knowledge: knowledgePage
+        case .memory: Section { MemorySettingsView(memory: assistant.longMemory) }
+        case .connections: connectionsPage
+        case .files: filesPage
+        }
+    }
 
-            Section("Translate") {
-                Toggle("Translate selected text with ⌥T (in any app)", isOn: $settings.translateEnabled)
-                Picker("Translate into", selection: $settings.translateTarget) {
-                    Text("Automatic (your system language)").tag("auto")
-                    ForEach(["de", "en", "fr", "es", "it", "nl", "pt", "pl", "tr", "sv"], id: \.self) { code in
-                        Text(TranslatePrompt.names[code] ?? code).tag(code)
-                    }
-                }
-                Text("Select a word or text and press ⌥T: best translation in context, alternatives, synonyms and meaning. ⇥ replaces the selection in text fields (otherwise copies), ⌥1 to ⌥3 takes an alternative, esc closes. Text already in your language is translated into English.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary)
+    }
 
-            Section("Improve writing") {
-                Toggle("Improve selected text with ⌥R (in any app)", isOn: $settings.rewriteEnabled)
-                Text("Select a sentence, a paragraph or a whole text and press ⌥R: better wording, spelling and grammar fixed, in the same language and tone. Changes are highlighted. ⇥ or ↩ replaces the selection (otherwise copies), ⌥1 keeps your wording and only fixes mistakes, ⌥2 and ⌥3 are a shorter version and one in another tone, esc closes.")
-                    .font(.caption).foregroundStyle(.secondary)
+    private func permissionRow(_ title: String, _ detail: String, granted: Bool, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(granted ? .green : .orange).font(.title3)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                caption(detail)
             }
+            Spacer()
+            if !granted { Button("Allow …", action: action) }
+        }
+    }
 
-            Section("Chrome extension") {
-                Text("Inserts files from the quick picker directly into upload fields on web pages. In Open dialogs, the quick picker selects the file itself.")
-                    .font(.caption).foregroundStyle(.secondary)
-                LabeledContent("Chrome extension", value: hostBrowsers.isEmpty ? "no Chromium browser found" : "registered with \(hostBrowsers.joined(separator: ", "))")
-                LabeledContent("Active connections", value: bridgeCount == 0 ? "none (is the extension loaded?)" : "\(bridgeCount) \(bridgeCount == 1 ? "browser" : "browsers")")
-                HStack {
-                    Button("Show extension folder") {
-                        NativeHostInstaller.copyExtension()
-                        NSWorkspace.shared.activateFileViewerSelecting([NativeHostInstaller.extensionFolder])
-                    }
-                    Button("Register again") { hostBrowsers = NativeHostInstaller.install() }
+    // MARK: Pages
+
+    @ViewBuilder private var generalPage: some View {
+        Section {
+            Toggle("Launch at login", isOn: $launchAtLogin)
+                .onChange(of: launchAtLogin) { _, v in
+                    settings.launchAtLogin = v
+                    launchAtLogin = settings.launchAtLogin
                 }
-                Text("One-time setup: in Chrome, open chrome://extensions, turn on Developer mode, click \"Load unpacked\" and choose this folder.")
-                    .font(.caption).foregroundStyle(.secondary)
+            Toggle("Pause AttachBar", isOn: $settings.isPaused)
+        }
+        Section("Permissions") {
+            permissionRow("Accessibility", "Needed to see text fields and insert suggestions.", granted: trusted) { Permissions.showOnboarding() }
+            permissionRow("Full Disk Access", "Reads WhatsApp and Messages chats for replies in your tone.", granted: diskAccess) { openPrivacy("Privacy_AllFiles") }
+            permissionRow("Calendar", "Suggested times are really free.", granted: assistantState.calendarAccess) {
+                openPrivacy("Privacy_Calendars"); assistant.requestAccessIfNeeded()
             }
-
-            Section("Folders") {
-                Toggle("Search the whole Mac with Spotlight (last \(settings.rules.spotlight.days) days)", isOn: $spotlight)
-                    .onChange(of: spotlight) { _, v in settings.spotlightEnabled = v }
-                LabeledContent("Screenshots", value: settings.folders.screenshots.path)
-                LabeledContent("Downloads", value: settings.folders.downloads.path)
-                HStack {
-                    LabeledContent("Pinned", value: settings.pinnedFolder?.path ?? "none")
-                    Button("Choose …", action: choosePinned)
-                    if settings.pinnedFolder != nil {
-                        Button("Remove") { settings.pinnedFolder = nil }
-                    }
-                }
-            }
-
-            Section("Keywords (comma-separated)") {
-                ForEach(settings.rules.categories) { cat in
-                    TextField(cat.title, text: binding(for: cat))
-                }
-                if let note = settings.rulesNotice {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
-                }
-                if let err = settings.rulesError {
-                    Text(err).font(.caption).foregroundStyle(.red)
-                }
-                HStack {
-                    Button("Save", action: saveKeywords)
-                    Button("Open rules.json") { NSWorkspace.shared.open(settings.rulesURL) }
-                    Button("Reload") { settings.reloadRulesIfChanged(force: true); keywordDrafts = [:] }
-                    Button("Defaults") { try? settings.resetRules(); keywordDrafts = [:] }
-                    Spacer()
-                    if let saveMessage { Text(saveMessage).font(.caption).foregroundStyle(.secondary) }
-                }
-                Text("A word matches if it consists of a keyword plus an allowed ending (\(settings.rules.suffixes.filter { !$0.isEmpty }.joined(separator: ", "))). Categories, folders, and file types can be edited directly in rules.json.")
-                    .font(.caption).foregroundStyle(.secondary)
+            permissionRow("Contacts", "Names, addresses and birthdays.", granted: assistantState.contactsAccess) {
+                openPrivacy("Privacy_Contacts"); assistant.requestAccessIfNeeded()
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 640, height: 760)
-        .padding(.vertical, 8)
-        .onAppear { hostBrowsers = NativeHostInstaller.install() }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            trusted = Permissions.isTrusted
+        Section {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Setup")
+                    caption("Walk through permissions, the AI model and learning your style again.")
+                }
+                Spacer()
+                Button("Run setup again …") { SetupWindowController.shared.show(step: .welcome) }
+            }
+        }
+    }
+
+    @ViewBuilder private var modelPage: some View {
+        Section {
+            Picker("Write with", selection: $settings.assistantProvider) {
+                Text("Google Gemini (AI Studio)").tag("gemini")
+                Text("Google Cloud Vertex AI").tag("vertex")
+                Text("Anthropic Claude").tag("claude")
+                Text("Local only (nothing leaves the Mac)").tag("local")
+            }
+            .onChange(of: settings.assistantProvider) { _, _ in assistant.resetProvider() }
+            if settings.assistantProvider == "gemini" || settings.assistantProvider == "vertex" {
+                KeyField(title: settings.assistantProvider == "vertex" ? "Google Cloud API key" : "Google AI Studio API key",
+                         placeholder: "Paste your key", saved: $hasGoogleKey, draft: $googleKeyDraft,
+                         save: { settings.googleAPIKey = $0; assistant.resetProvider() },
+                         delete: { settings.googleAPIKey = nil; assistant.resetProvider() })
+                TextField("Model", text: $settings.geminiModel)
+                if settings.assistantProvider == "vertex" {
+                    caption("Key from Console → APIs & Services → Credentials. The Vertex AI API must be enabled. Billed against your GCP credits.")
+                }
+            }
+            if settings.assistantProvider == "claude" {
+                KeyField(title: "Anthropic API key", placeholder: "sk-ant-…", saved: $hasAPIKey, draft: $anthropicKeyDraft,
+                         save: { settings.claudeAPIKey = $0; assistant.resetProvider() },
+                         delete: { settings.claudeAPIKey = nil; assistant.resetProvider() })
+                TextField("Model", text: $settings.claudeModel)
+            }
+            Toggle("Stronger model for replies and tricky sentences (uses a bit more credit)", isOn: $settings.assistantSmart)
+            LabeledContent("Status", value: assistantState.status)
+        }
+        if settings.assistantProvider != "local" {
+            Section("What gets sent") {
+                caption("The last sentences before the cursor, the visible text of the current window, and matching context lines (events, reminders, contacts, files, mail, recently viewed windows). Nothing is stored on disk.")
+            }
+        }
+    }
+
+    @ViewBuilder private var writingPage: some View {
+        Section("Completion") {
+            Toggle("Complete words and sentences in all apps", isOn: $settings.assistantEnabled)
+                .onChange(of: settings.assistantEnabled) { _, on in if on { assistant.requestAccessIfNeeded() } }
+            caption("After a short pause in typing, the continuation appears in gray after the cursor. ⇥ accepts all of it, ⌥→ only the next word, esc hides it. Password fields are never read, text is never stored.")
+            Toggle("Show the suggestion right after the cursor (otherwise in a small box)", isOn: $settings.assistantInlineGhost)
+            TextField("Never in these apps (bundle IDs, comma-separated)", text: $excludedDraft)
+                .onSubmit {
+                    settings.assistantExcluded = excludedDraft.split(separator: ",")
+                        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                }
+        }
+        Section("Replies") {
+            Toggle("Suggest three replies when a chat message arrives and the field is empty", isOn: $settings.assistantReplies)
+            caption("↑↓ to choose, ↩ or ⇥ to insert, esc to dismiss. After esc the card stays closed in that chat until you press ⇥ in the empty field.")
+            Toggle("Prepare replies to new mails in the background", isOn: $settings.prepareReplies)
+            caption("Replying in Outlook or Mail then starts with a draft in your tone.")
+        }
+    }
+
+    @ViewBuilder private var shortcutsPage: some View {
+        Section("Quick picker") {
+            Picker("Shortcut", selection: $settings.pickerHotkey) {
+                ForEach(HotKeyPreset.all) { Text($0.label).tag($0.id) }
+            }
+            if let err = settings.hotkeyError {
+                Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+            }
+            caption("Opens a search window in any app. ↩ inserts the file: in the Open dialog, on web pages via the Chrome extension, otherwise by pasting (⌘V).")
+        }
+        Section("Translate · ⌥T") {
+            Toggle("Translate selected text with ⌥T", isOn: $settings.translateEnabled)
+            Picker("Translate into", selection: $settings.translateTarget) {
+                Text("Automatic (your system language)").tag("auto")
+                ForEach(["de", "en", "fr", "es", "it", "nl", "pt", "pl", "tr", "sv"], id: \.self) { code in
+                    Text(TranslatePrompt.names[code] ?? code).tag(code)
+                }
+            }
+            caption("Best translation in context, alternatives, synonyms and meaning. ⇥ replaces the selection in text fields (otherwise copies), ⌥1 to ⌥3 takes an alternative. Text already in your language is translated into English.")
+        }
+        Section("Improve writing · ⌥R") {
+            Toggle("Improve selected text with ⌥R", isOn: $settings.rewriteEnabled)
+            caption("Better wording, spelling and grammar fixed, in the same language and tone. Changes are highlighted. ↑↓ to choose, ↩ or ⇥ replaces the selection, ⌥1 only fixes mistakes, ⌥2 and ⌥3 are a shorter version and one in another tone.")
+        }
+        Section("Always available") {
+            LabeledContent("Message Center", value: "⌥⌘M")
+            LabeledContent("Accept a completion", value: "⇥")
+            LabeledContent("Accept the next word", value: "⌥→")
+        }
+    }
+
+    @ViewBuilder private var knowledgePage: some View {
+        Section("On screen and recently seen") {
+            Toggle("Visible text in the current window (chat history, open mail, web page)", isOn: $settings.assistantUseScreen)
+            Toggle("Short-term memory: recently viewed windows, pages, copied text and your own sent messages", isOn: $settings.assistantUseHistory)
+                .onChange(of: settings.assistantUseHistory) { _, on in if !on { assistant.activity.forget() } }
+            caption("In memory only, expires after 20 minutes, cleared when the Mac locks. No keystroke logging.")
+            Toggle("All open browser tabs (title and address; macOS asks once per browser)", isOn: $settings.assistantUseTabs)
+        }
+        Section("Your data on this Mac") {
+            HStack {
+                Toggle("Calendar", isOn: $settings.assistantUseCalendar)
+                    .onChange(of: settings.assistantUseCalendar) { _, on in if on { assistant.requestAccessIfNeeded() } }
+                if settings.assistantUseCalendar && !assistantState.calendarAccess {
+                    Button("Allow access …") { openPrivacy("Privacy_Calendars"); assistant.requestAccessIfNeeded() }
+                }
+            }
+            HStack {
+                Toggle("Contacts", isOn: $settings.assistantUseContacts)
+                    .onChange(of: settings.assistantUseContacts) { _, on in if on { assistant.requestAccessIfNeeded() } }
+                if settings.assistantUseContacts && !assistantState.contactsAccess {
+                    Button("Allow access …") { openPrivacy("Privacy_Contacts"); assistant.requestAccessIfNeeded() }
+                }
+            }
+            Toggle("Reminders", isOn: $settings.assistantUseReminders)
+                .onChange(of: settings.assistantUseReminders) { _, on in if on { assistant.requestAccessIfNeeded() } }
+            Toggle("Search files (runs in the background)", isOn: $settings.assistantUseFiles)
+            HStack {
+                Toggle("Search Apple Mail (runs in the background)", isOn: $settings.assistantUseMail)
+                if settings.assistantUseMail && !diskAccess {
+                    Button("Full Disk Access …") { openPrivacy("Privacy_AllFiles") }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var connectionsPage: some View {
+        Section("Claude app") { ClaudeConnectorRow() }
+        Section("Mail (Microsoft 365)") { MailAccountsRow() }
+        Section("Chrome extension") {
+            caption("Inserts files from the quick picker directly into upload fields on web pages. In Open dialogs, the quick picker selects the file itself.")
+            LabeledContent("Registered with", value: hostBrowsers.isEmpty ? "no Chromium browser found" : hostBrowsers.joined(separator: ", "))
+            LabeledContent("Active connections", value: bridgeCount == 0 ? "none (is the extension loaded?)" : "\(bridgeCount) \(bridgeCount == 1 ? "browser" : "browsers")")
+            HStack {
+                Button("Show extension folder") {
+                    NativeHostInstaller.copyExtension()
+                    NSWorkspace.shared.activateFileViewerSelecting([NativeHostInstaller.extensionFolder])
+                }
+                Button("Register again") { hostBrowsers = NativeHostInstaller.install() }
+            }
+            caption("One-time setup: in Chrome, open chrome://extensions, turn on Developer mode, click \"Load unpacked\" and choose this folder.")
+        }
+    }
+
+    @ViewBuilder private var filesPage: some View {
+        Section("Image content") {
+            Toggle("Analyze images locally (Apple Vision: objects, text, stickers)", isOn: $settings.visionEnabled)
+            caption(indexer.status)
+            Toggle("Also have Claude describe them", isOn: $settings.claudeEnabled)
+                .onChange(of: settings.claudeEnabled) { _, _ in indexer.resetClaude() }
+            if settings.claudeEnabled {
+                caption("The newest images (up to 40 per pass) are sent to Anthropic at reduced size. Descriptions are stored locally.")
+                KeyField(title: "Anthropic API key", placeholder: "sk-ant-…", saved: $hasAPIKey, draft: $apiKeyDraft,
+                         save: { settings.claudeAPIKey = $0; indexer.resetClaude() },
+                         delete: { settings.claudeAPIKey = nil })
+                TextField("Model", text: $settings.claudeModel)
+                if let s = indexer.claudeStatus { caption(s) }
+            }
+            Toggle("Also paste images as image data", isOn: $settings.pasteImagesAsData)
+            caption("Only turn this on if an app does not accept pasted image files.")
+        }
+        Section("Folders") {
+            Toggle("Search the whole Mac with Spotlight (last \(settings.rules.spotlight.days) days)", isOn: $spotlight)
+                .onChange(of: spotlight) { _, v in settings.spotlightEnabled = v }
+            LabeledContent("Screenshots", value: settings.folders.screenshots.path)
+            LabeledContent("Downloads", value: settings.folders.downloads.path)
+            HStack {
+                LabeledContent("Pinned", value: settings.pinnedFolder?.path ?? "none")
+                Button("Choose …", action: choosePinned)
+                if settings.pinnedFolder != nil {
+                    Button("Remove") { settings.pinnedFolder = nil }
+                }
+            }
+        }
+        Section("Keywords (comma-separated)") {
+            ForEach(settings.rules.categories) { cat in
+                TextField(cat.title, text: binding(for: cat))
+            }
+            if let note = settings.rulesNotice { caption(note) }
+            if let err = settings.rulesError {
+                Text(err).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Button("Save", action: saveKeywords)
+                Button("Open rules.json") { NSWorkspace.shared.open(settings.rulesURL) }
+                Button("Reload") { settings.reloadRulesIfChanged(force: true); keywordDrafts = [:] }
+                Button("Defaults") { try? settings.resetRules(); keywordDrafts = [:] }
+                Spacer()
+                if let saveMessage { caption(saveMessage) }
+            }
+            caption("A word matches if it consists of a keyword plus an allowed ending (\(settings.rules.suffixes.filter { !$0.isEmpty }.joined(separator: ", "))). Categories, folders and file types can be edited directly in rules.json.")
         }
     }
 
@@ -289,22 +431,77 @@ struct SettingsView: View {
     }
 }
 
+/// API-Schlüssel: zeigt klar, ob einer im Schlüsselbund liegt; der Wert selbst wird nie angezeigt.
+struct KeyField: View {
+    let title: String
+    let placeholder: String
+    @Binding var saved: Bool
+    @Binding var draft: String
+    let save: (String) -> Void
+    let delete: () -> Void
+    @State private var replacing = false
+
+    var body: some View {
+        LabeledContent(title) {
+            if saved && !replacing {
+                HStack(spacing: 8) {
+                    Label("Saved in Keychain", systemImage: "checkmark.seal.fill")
+                        .foregroundStyle(.green).font(.callout)
+                    Button("Replace") { replacing = true }
+                    Button("Delete", role: .destructive) { delete(); saved = false }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    SecureField(placeholder, text: $draft)
+                        .labelsHidden()
+                        .frame(maxWidth: 260)
+                        .onSubmit(commit)
+                    Button("Save", action: commit).disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if replacing { Button("Cancel") { replacing = false; draft = "" } }
+                }
+            }
+        }
+    }
+
+    private func commit() {
+        let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        save(key)
+        draft = ""
+        saved = true
+        replacing = false
+    }
+}
+
 @MainActor
 final class SettingsWindowController {
     private var window: NSWindow?
+    let nav = SettingsNavigation()
 
-    func show(indexer: ImageIndexer, assistant: AssistantController) {
+    func show(indexer: ImageIndexer, assistant: AssistantController, page: SettingsPage? = nil, activate: Bool = true) {
+        if let page { nav.page = page }
         if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(indexer: indexer, assistant: assistant, assistantState: assistant.state)))
+            let host = NSHostingController(rootView: SettingsView(indexer: indexer, assistant: assistant,
+                                                                  assistantState: assistant.state, nav: nav))
+            let w = NSWindow(contentViewController: host)
             w.title = "AttachBar Settings"
-            w.styleMask = [.titled, .closable]
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            w.toolbarStyle = .unified
+            w.setContentSize(NSSize(width: 780, height: 620))
             w.isReleasedWhenClosed = false
             w.center()
+            w.setFrameAutosaveName("AttachBarSettings")
             window = w
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        } else {
+            window?.orderBack(nil)
+        }
     }
+
+    var windowNumber: Int? { window?.windowNumber }
 }
 
 
@@ -323,9 +520,6 @@ struct MemorySettingsView: View {
     }
 
     var body: some View {
-        Toggle("Show suggestion as gray text right after the cursor (otherwise in a box)", isOn: $settings.assistantInlineGhost)
-        ClaudeConnectorRow()
-        MailAccountsRow()
         Toggle("Long-term memory: remember links, your own messages, accepted suggestions, and facts", isOn: $settings.assistantUseMemory)
         Text("Stored only on this Mac, encrypted (AES-256). Each request sends only the few matching entries to the language model. Private windows, sign-in and search pages, password fields, and excluded apps are never stored.")
             .font(.caption).foregroundStyle(.secondary)
@@ -339,7 +533,7 @@ struct MemorySettingsView: View {
         let counts = Dictionary(grouping: memory.store.items, by: \.kind).mapValues(\.count)
         Text("\(memory.store.items.count) entries: " + MemoryItem.Kind.allCases.map { "\(counts[$0] ?? 0) \($0.label)" }.joined(separator: ", "))
             .font(.caption)
-        TextField("Search memory", text: $query)
+        TextField("Search memory", text: $query, prompt: Text("Links, facts, messages …"))
         ForEach(filtered) { item in
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -393,7 +587,6 @@ struct MailAccountsRow: View {
     @State private var message = ""
 
     var body: some View {
-        Text("Mail (Microsoft 365) for the Message Center").font(.headline).padding(.top, 6)
         TextField("Application (client) ID from the app registration", text: $clientID)
             .onSubmit { UserDefaults.standard.set(clientID.trimmingCharacters(in: .whitespaces), forKey: "graphClientID") }
             .onChange(of: clientID) { _, v in UserDefaults.standard.set(v.trimmingCharacters(in: .whitespaces), forKey: "graphClientID") }
