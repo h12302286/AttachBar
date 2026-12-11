@@ -619,13 +619,24 @@ enum PickerFormat {
     }
 }
 
+/// Nur für Aufnahmen (--demo-video): Unschärfe innerhalb des Fensters statt dahinter, damit nichts vom
+/// echten Bildschirm ins Bild kommt.
+private struct BlurWithinWindowKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var blurWithinWindow: Bool {
+        get { self[BlurWithinWindowKey.self] }
+        set { self[BlurWithinWindowKey.self] = newValue }
+    }
+}
+
 struct VisualEffectBackground: NSViewRepresentable {
     var cornerRadius: CGFloat = 0
+    @Environment(\.blurWithinWindow) private var withinWindow
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
         v.material = .popover
-        v.blendingMode = .behindWindow
+        v.blendingMode = withinWindow ? .withinWindow : .behindWindow
         v.state = .active
         if cornerRadius > 0 { v.maskImage = Self.mask(cornerRadius) }
         return v

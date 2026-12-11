@@ -4,6 +4,9 @@ import Combine
 
 setvbuf(stdout, nil, _IONBF, 0)   // Diagnose-Ausgaben sofort schreiben
 
+// Aufnahme fürs Produktvideo: nur eine Szene mit erfundenem Chat, sonst nichts (kein Menü, keine Tastenabfrage).
+if CommandLine.arguments.contains("--demo-video") { DemoVideo.run() }
+
 // Claude-Connector: die Claude-App startet "AttachBar --mcp" (MCP über stdin/stdout, sonst keine Ausgabe).
 if CommandLine.arguments.contains("--mcp") { MCPBridge.run() }
 
