@@ -109,8 +109,8 @@ five seconds to undo.
 
 Open a chat with an unanswered message and three replies appear above the input field, written with the whole
 conversation in mind and in your tone with that person. **↑↓** to choose, **Return**, **Tab** or **⌥1 to ⌥3**
-to insert, **esc** to dismiss. After esc the card stays closed in that chat until you press **Tab** in the
-empty field. You can drag the card anywhere; it remembers the spot (double-click resets it).
+to insert, **esc** to dismiss. After esc the card stays closed in that chat for 20 minutes, even when new
+messages arrive; press **Tab** in the empty field to bring it back right away. You can drag the card anywhere; it remembers the spot (double-click resets it).
 
 ### Replies that are ready before you start
 New mails get a reply drafted in the background. When you hit Reply in Outlook or Apple Mail, the draft is
