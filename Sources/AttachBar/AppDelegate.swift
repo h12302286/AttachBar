@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 exit(0)
             }
         }
+        if CommandLine.arguments.contains("--picker-preview") { PickerPreviewWindow.show() }
         if CommandLine.arguments.contains("--menu-preview") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.statusItem.showPanel() }
         }

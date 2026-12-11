@@ -5,17 +5,25 @@ import Carbon.HIToolbox
 /// die vorherige Zwischenablage wieder her.
 @MainActor
 enum Paster {
-    static func paste(_ url: URL, imageAsData: Bool) {
+    static func paste(_ url: URL, imageAsData: Bool) { paste([url], imageAsData: imageAsData) }
+
+    /// Mehrere Dateien auf einmal: ein Eintrag pro Datei, wie beim Kopieren im Finder.
+    static func paste(_ urls: [URL], imageAsData: Bool) {
+        guard !urls.isEmpty else { return }
         let pb = NSPasteboard.general
         let saved = snapshot(pb)
 
-        let item = NSPasteboardItem()
-        item.setString(url.absoluteString, forType: .fileURL)
-        if imageAsData, let png = pngData(url) {
-            item.setData(png, forType: .png)
+        let items: [NSPasteboardItem] = urls.map { url in
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            // Bild als Daten nur bei einer einzelnen Datei; bei mehreren würden manche Apps sonst alles doppelt einfügen.
+            if imageAsData, urls.count == 1, let png = pngData(url) {
+                item.setData(png, forType: .png)
+            }
+            return item
         }
         pb.clearContents()
-        pb.writeObjects([item])
+        pb.writeObjects(items)
         let ourChange = pb.changeCount
 
         sendCommandV()

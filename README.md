@@ -138,6 +138,8 @@ and one in another tone; **Return** or **Tab** replaces the selection, **esc** c
 ### ⌥ Space quick picker
 Your newest files, screenshots and downloads, one keystroke away in any app. Search for everything else.
 Enter inserts the file: into an Open dialog, an upload field on a web page (Chrome extension) or by pasting.
+To send several files at once, mark them with **⇧↑/⇧↓**, **⌘-click** or **⇧-click**. Marks stay while you
+search for the next file, so you can collect files from different places; **Enter** inserts them all.
 
 ### Memory
 A local, encrypted long-term memory of links, your own messages, accepted suggestions and facts from pages

@@ -78,6 +78,7 @@ final class QuickPickerController: NSObject, NSWindowDelegate {
         folderStack = []
         queryBeforeFolder = []
         model.folder = nil
+        model.clearMarks()
         model.query = ""
         model.title = initialTitle
         model.setItems(initial)
@@ -182,21 +183,34 @@ final class QuickPickerController: NSObject, NSWindowDelegate {
 
     private func pick(_ c: Candidate) {
         if c.isFolder { enter(c); return }
+        insert([c.url])
+    }
+
+    /// Eine oder mehrere Dateien (und markierte Ordner) in der Reihenfolge der Markierung einfügen.
+    private func insert(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
         let t = target
         close()
         guard Permissions.isTrusted else { Permissions.showOnboarding(); return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))   // Fokus geht zurück an die App vorne
             if let d = t?.dialog {
-                await OpenDialogFiller.select(c.url, in: d)
+                await OpenDialogFiller.select(urls, in: d)
                 return
             }
+            var rest = urls
             if let pid = t?.pid, ExtensionBridge.shared.isConnected(browserPid: pid) {
-                let r = await ExtensionBridge.shared.insert(c.url, browserPid: pid)
-                if r.ok { return }
-                NSLog("AttachBar: Einsetzen über Erweiterung fehlgeschlagen (\(r.error ?? "?")), nutze ⌘V")
+                rest = []
+                for u in urls {
+                    let r = await ExtensionBridge.shared.insert(u, browserPid: pid)
+                    if !r.ok {
+                        NSLog("AttachBar: Einsetzen über Erweiterung fehlgeschlagen (\(r.error ?? "?")), nutze ⌘V")
+                        rest.append(u)
+                    }
+                }
+                if rest.isEmpty { return }
             }
-            Paster.paste(c.url, imageAsData: settings.pasteImagesAsData)
+            Paster.paste(rest, imageAsData: settings.pasteImagesAsData)
         }
     }
 
@@ -218,9 +232,13 @@ final class QuickPickerController: NSObject, NSWindowDelegate {
     private func handleKey(_ e: NSEvent) -> Bool {
         let cmd = e.modifierFlags.contains(.command)
         switch Int(e.keyCode) {
-        case 126: model.move(-1); return true                       // ↑
-        case 125: model.move(1); return true                        // ↓
-        case 53: close(); return true                               // esc
+        case 126, 125:                                              // ↑ ↓, mit ⇧ mehrere markieren
+            let d = e.keyCode == 126 ? -1 : 1
+            if e.modifierFlags.contains(.shift) { model.extendMarks(d) } else { model.move(d) }
+            return true
+        case 53:                                                    // esc: erst Markierung weg, dann zu
+            if !model.marks.isEmpty { model.clearMarks() } else { close() }
+            return true
         case 48:                                                    // ⇥ öffnet Ordner
             if let c = model.selected, c.isFolder { enter(c) }
             return true
@@ -231,7 +249,9 @@ final class QuickPickerController: NSObject, NSWindowDelegate {
             if model.query.isEmpty, !folderStack.isEmpty { goBack(); return true }
             return false
         case 36, 76:                                                // ↩
-            if let c = model.selected { cmd ? model.onReveal(c) : pick(c) }
+            if cmd, let c = model.selected { model.onReveal(c) }
+            else if !model.marks.isEmpty { insert(model.marked.map(\.url)) }
+            else if let c = model.selected { pick(c) }
             return true
         default: break
         }
@@ -296,10 +316,40 @@ final class PickerModel: ObservableObject {
     @Published var folder: String?
     /// Hochzählen setzt den Fokus ins Suchfeld.
     @Published var focusToken = 0
+    /// Markierte Dateien (⇧↑/⇧↓, ⌘-Klick, ⇧-Klick). Bleiben beim Weitersuchen erhalten.
+    @Published private(set) var marks = MarkList<URL>()
+    private var markedCandidates: [URL: Candidate] = [:]
     var onPick: (Candidate) -> Void = { _ in }
     var onReveal: (Candidate) -> Void = { _ in }
 
     var selected: Candidate? { items.first { $0.url == selection } ?? items.first }
+    var marked: [Candidate] { marks.ids.compactMap { markedCandidates[$0] } }
+    func isMarked(_ c: Candidate) -> Bool { marks.contains(c.url) }
+
+    private func remember(_ urls: [URL]) {
+        for u in urls { if let c = items.first(where: { $0.url == u }) { markedCandidates[u] = c } }
+    }
+
+    func toggleMark(_ c: Candidate) {
+        markedCandidates[c.url] = c
+        marks.toggle(c.url)
+        selection = c.url
+    }
+
+    func markRange(to c: Candidate) {
+        let urls = MarkList.range(in: items.map(\.url), from: selection, to: c.url)
+        remember(urls)
+        marks.add(urls)
+        selection = c.url
+    }
+
+    func extendMarks(_ delta: Int) {
+        let urls = items.map(\.url)
+        remember(urls)
+        if let next = marks.extend(in: urls, from: selected?.url, by: delta) { selection = next }
+    }
+
+    func clearMarks() { marks.clear(); markedCandidates = [:] }
 
     func setItems(_ list: [Candidate]) {
         items = list
@@ -358,11 +408,20 @@ struct PickerView: View {
             Divider()
 
             HStack(spacing: 14) {
-                Text(model.title).lineLimit(1)
+                if model.marks.isEmpty {
+                    Text(model.title).lineLimit(1)
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                        Text("\(model.marks.count) selected").fontWeight(.semibold).foregroundStyle(.primary)
+                    }
+                    .lineLimit(1)
+                }
                 Text(model.target).lineLimit(1).foregroundStyle(.tertiary)
                 Spacer()
-                Text(model.folder == nil ? "↩ insert / open folder   ⌘1–9 direct   ⌘↩ Finder   esc"
-                                         : "↩ insert   ⌫ back   ⌘1–9 direct   ⌘↩ Finder   esc")
+                Text(!model.marks.isEmpty ? "↩ insert all   ⇧↑↓ / ⌘-click select more   esc clears"
+                     : model.folder == nil ? "↩ insert / open folder   ⇧↑↓ select several   ⌘↩ Finder   esc"
+                                           : "↩ insert   ⌫ back   ⇧↑↓ select several   ⌘↩ Finder   esc")
                     .foregroundStyle(.tertiary)
             }
             .font(.system(size: 11))
@@ -382,11 +441,17 @@ struct PickerView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(model.items.enumerated()), id: \.element.url) { i, c in
-                        PickerRow(candidate: c, selected: c.url == model.selected?.url, number: i < 9 ? i + 1 : nil)
+                        PickerRow(candidate: c, selected: c.url == model.selected?.url, marked: model.isMarked(c),
+                                  number: i < 9 ? i + 1 : nil)
                             .id(c.url)
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) { model.onPick(c) }
-                            .onTapGesture { model.selection = c.url }
+                            .onTapGesture {
+                                let flags = NSEvent.modifierFlags
+                                if flags.contains(.command) { model.toggleMark(c) }
+                                else if flags.contains(.shift) { model.markRange(to: c) }
+                                else { model.selection = c.url }
+                            }
                     }
                     if model.items.isEmpty && !model.busy {
                         Text(model.query.isEmpty ? "No suggestions" : "No results for “\(model.query)”")
@@ -407,6 +472,7 @@ struct PickerView: View {
 struct PickerRow: View {
     let candidate: Candidate
     let selected: Bool
+    var marked = false
     let number: Int?
     @State private var thumb: NSImage?
 
@@ -421,6 +487,16 @@ struct PickerRow: View {
             }
             .frame(width: 36, height: 36)
             .clipShape(RoundedRectangle(cornerRadius: 5))
+            .overlay(alignment: .bottomTrailing) {
+                if marked {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(Color.white, Color.accentColor)
+                        .background(Circle().fill(Color.white).padding(2))
+                        .offset(x: 5, y: 5)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(candidate.name)
@@ -444,7 +520,8 @@ struct PickerRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .foregroundStyle(selected ? Color.white : Color.primary)
-        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.accentColor : Color.clear))
+        .background(RoundedRectangle(cornerRadius: 7)
+            .fill(selected ? Color.accentColor : marked ? Color.accentColor.opacity(0.2) : Color.clear))
         .task(id: candidate.url) {
             thumb = await Thumbnails.load(candidate.url, modified: candidate.modified, side: 36)
         }
@@ -567,4 +644,38 @@ struct VisualEffectBackground: NSViewRepresentable {
         return img
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+/// Diagnose: AttachBar --picker-preview zeigt die Schnellauswahl mit erfundenen Dateien und drei markierten,
+/// hinter allen Fenstern und ohne Fokus (für Bildschirmfotos).
+@MainActor
+enum PickerPreviewWindow {
+    private static var panel: NSPanel?
+
+    static func show() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AttachBarPickerPreview", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let names = ["Q3 Board Update.pdf", "Pitch Deck v7.key", "Term Sheet draft.docx", "Team offsite.jpg",
+                     "Cap table.xlsx", "Product roadmap.pdf", "Customer interviews.md", "Invoice 2026-118.pdf"]
+        let now = Date()
+        let items = names.enumerated().map { i, n -> Candidate in
+            let u = dir.appendingPathComponent(n)
+            if !FileManager.default.fileExists(atPath: u.path) { FileManager.default.createFile(atPath: u.path, contents: Data("preview".utf8)) }
+            return Candidate(url: u, modified: now.addingTimeInterval(Double(-i) * 5400), source: .downloads)
+        }
+        let m = PickerModel()
+        m.title = "Recent"
+        m.target = "Insert into: Mail"
+        m.setItems(items)
+        m.toggleMark(items[0]); m.toggleMark(items[1]); m.toggleMark(items[2])
+        m.selection = items[2].url
+        let p = PickerPanel(contentRect: NSRect(x: 200, y: 200, width: 800, height: 500),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.backgroundColor = .clear
+        p.isOpaque = false
+        p.hasShadow = true
+        p.contentView = NSHostingView(rootView: PickerView(model: m))
+        p.orderBack(nil)
+        panel = p
+    }
 }

@@ -85,6 +85,31 @@ final class OpenDialogMonitor {
 @MainActor
 enum OpenDialogFiller {
     static func select(_ url: URL, in ctx: OpenDialogContext) async {
+        await goTo(url.path, in: ctx)
+        pressDefault(ctx)
+    }
+
+    /// Mehrere Dateien: in den gemeinsamen Ordner springen und die Zeilen in der Listen-/Spaltenansicht markieren.
+    /// Geht das nicht (andere Ordner, Symbolansicht, Dialog erlaubt nur eine Datei), wird die erste Datei gewählt.
+    static func select(_ urls: [URL], in ctx: OpenDialogContext) async {
+        guard let first = urls.first else { return }
+        guard urls.count > 1 else { await select(first, in: ctx); return }
+        let folder = first.deletingLastPathComponent().standardizedFileURL
+        if urls.allSatisfy({ $0.deletingLastPathComponent().standardizedFileURL == folder }) {
+            await goTo(folder.path, in: ctx)
+            try? await Task.sleep(for: .milliseconds(300))
+            if selectRows(named: Set(urls.map(\.lastPathComponent)), in: ctx.dialog) {
+                try? await Task.sleep(for: .milliseconds(200))
+                pressDefault(ctx)
+                return
+            }
+        }
+        NSLog("AttachBar: Mehrfachauswahl im Öffnen-Dialog nicht möglich, wähle die erste Datei")
+        await select(first, in: ctx)
+    }
+
+    /// ⌘⇧G, Pfad eintragen, Return: springt zur Datei (markiert sie) bzw. in den Ordner.
+    private static func goTo(_ path: String, in ctx: OpenDialogContext) async {
         let app = AXUIElementCreateApplication(ctx.pid)
 
         // 1. "Gehe zu Ordner" öffnen
@@ -95,24 +120,68 @@ enum OpenDialogFiller {
         var filled = false
         if let field = app.element(kAXFocusedUIElementAttribute),
            let role = field.role, role == kAXTextFieldRole || role == kAXComboBoxRole {
-            field.set(kAXValueAttribute, url.path as CFString)
-            filled = (field.attribute(kAXValueAttribute) as String?) == url.path
+            field.set(kAXValueAttribute, path as CFString)
+            filled = (field.attribute(kAXValueAttribute) as String?) == path
         }
         if !filled {
             Keys.send(keyCode: Keys.code(for: "a") ?? CGKeyCode(kVK_ANSI_A), flags: .maskCommand)
-            Keys.type(url.path)
+            Keys.type(path)
         }
         try? await Task.sleep(for: .milliseconds(150))
 
-        // 3. Return: springt zur Datei und markiert sie
+        // 3. Return
         Keys.send(keyCode: CGKeyCode(kVK_Return), flags: [])
         try? await Task.sleep(for: .milliseconds(600))
+    }
 
-        // 4. "Öffnen"/"Hochladen" drücken
+    /// 4. "Öffnen"/"Hochladen" drücken
+    private static func pressDefault(_ ctx: OpenDialogContext) {
         if let button = ctx.dialog.element(kAXDefaultButtonAttribute) {
             let enabled: Bool = button.attribute(kAXEnabledAttribute) ?? true
             if enabled { AXUIElementPerformAction(button, kAXPressAction as CFString) }
         }
+    }
+
+    /// Markiert in der Dateiliste des Dialogs alle Zeilen mit diesen Namen. true, wenn alle markiert sind.
+    private static func selectRows(named names: Set<String>, in dialog: AXUIElement) -> Bool {
+        var queue: [(AXUIElement, Int)] = [(dialog, 0)]
+        var visited = 0
+        while !queue.isEmpty, visited < 800 {
+            let (el, depth) = queue.removeFirst()
+            visited += 1
+            if let r = el.role, r == kAXOutlineRole || r == kAXTableRole || r == kAXListRole,
+               let rows: [AXUIElement] = el.attribute(kAXRowsAttribute) ?? el.attribute(kAXChildrenAttribute) {
+                // Der Dialog blendet Endungen evtl. aus: Name mit oder ohne Endung zählt.
+                let stems = Set(names.map { ($0 as NSString).deletingPathExtension })
+                let hits = rows.filter { row in rowName(row).map { names.contains($0) || stems.contains($0) } ?? false }
+                if hits.count == names.count {
+                    el.set(kAXSelectedRowsAttribute, hits as CFArray)
+                    let now: [AXUIElement] = el.attribute(kAXSelectedRowsAttribute) ?? []
+                    if now.count == names.count { return true }
+                    el.set(kAXSelectedChildrenAttribute, hits as CFArray)
+                    let kids: [AXUIElement] = el.attribute(kAXSelectedChildrenAttribute) ?? []
+                    if kids.count == names.count { return true }
+                }
+            }
+            if depth < 12, let kids: [AXUIElement] = el.attribute(kAXChildrenAttribute) {
+                queue += kids.map { ($0, depth + 1) }
+            }
+        }
+        return false
+    }
+
+    /// Dateiname einer Zeile: erster Text in der Zeile (Name-Spalte).
+    private static func rowName(_ row: AXUIElement) -> String? {
+        var queue: [(AXUIElement, Int)] = [(row, 0)]
+        while !queue.isEmpty {
+            let (el, depth) = queue.removeFirst()
+            if let r = el.role, r == kAXTextFieldRole || r == kAXStaticTextRole,
+               let v: String = el.attribute(kAXValueAttribute), !v.isEmpty { return v }
+            if depth < 4, let kids: [AXUIElement] = el.attribute(kAXChildrenAttribute) {
+                queue += kids.map { ($0, depth + 1) }
+            }
+        }
+        return nil
     }
 }
 
