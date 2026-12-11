@@ -49,6 +49,8 @@ final class AssistantController {
     /// Antworten sofort zurück. Gemerkt werden Chat-Schlüssel, Chatname und Fenster (als Prüfsumme) mit Zeitpunkt,
     /// damit die Sperre auch hält, wenn der Chat einmal anders erkannt wird, und über Neustarts hinweg.
     private var dismissedChats = DismissedChats()
+    /// Nach ⇥: die nächste Antwortkarte in diesem Fenster trotz Sperre zeigen (Fenster-Schlüssel, gültig bis).
+    private var forceReply: (key: String, until: Date)?
     private var optionsChat = ""
     private var optionsName = ""
     private var shownReplySignature: String?
@@ -172,6 +174,7 @@ final class AssistantController {
             return
         }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            armTabIfDismissed(ctx)
             maybeReply(ctx)
             return
         }
@@ -257,9 +260,12 @@ final class AssistantController {
             switch last {
             case .own:
                 if reopen?.key == key { clearReopen() }      // eigene Nachricht zuletzt: ⇥ bleibt normales Tab
+                if forceReply?.key == key { forceReply = nil }
                 return
             case .incoming(let m), .unknown(let m): signature = m
             }
+            let forced = forceReply.map { $0.key == key && $0.until > Date() } ?? false
+            if forced { replyDismissed.remove(signature) }
             guard !replyDismissed.contains(signature) else {
                 armReopen(key: key, signature: signature, unblock: Self.dismissKeys(chat: optionCache[key]?.chat, name: optionCache[key]?.name, ctx: ctx))
                 return
@@ -420,9 +426,6 @@ final class AssistantController {
 
     /// Nur zeigen, wenn das Feld noch leer ist und derselbe Chat vorne ist.
     private func showReply(_ reply: String, signature: String, ctx: AnyFieldContext) {
-        let chat = "\(ctx.pid)|\(ctx.windowTitle)"
-        let blocks = Self.dismissKeys(chat: nil, name: nil, ctx: ctx)
-        guard !dismissedChats.blocks(blocks) else { armReopen(key: chat, signature: signature, unblock: blocks); return }
         guard shown == nil, lastText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let now = focus.readAny(excluded: settings.assistantExcludedSet),
               now.pid == ctx.pid, now.windowTitle == ctx.windowTitle,
@@ -435,11 +438,13 @@ final class AssistantController {
     private func showOptions(_ items: [InboxPrompt.Suggestion], name: String, signature: String, chat: String, ctx: AnyFieldContext) {
         let key = "\(ctx.pid)|\(ctx.windowTitle)"
         let all = Self.dismissKeys(chat: chat, name: name, ctx: ctx)
+        if let f = forceReply, f.key == key, f.until > Date() { dismissedChats.unblock(Array(all.dropFirst())) }
         guard !dismissedChats.blocks(Array(all.dropFirst())) else { armReopen(key: key, signature: signature, unblock: all); return }
         guard shown == nil, options == nil, lastText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let now = focus.readAny(excluded: settings.assistantExcludedSet),
               now.pid == ctx.pid, now.windowTitle == ctx.windowTitle,
               now.textBeforeCaret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if forceReply?.key == key { forceReply = nil }
         options = (items, 0, now, signature)
         optionsChat = chat
         optionsName = name
@@ -728,6 +733,21 @@ final class AssistantController {
         return raw.map { DismissHash.of($0) }
     }
 
+    /// Bei jeder Feldprüfung: Wurde in diesem Fenster in den letzten 20 Minuten eine Antwortkarte mit esc geschlossen,
+    /// ist ⇥ im leeren Chatfeld sofort scharf, ohne erst den Bildschirm zu lesen. So schreibt ⇥ nie ein Tab ins Feld,
+    /// nur weil AttachBar den Chat noch nicht wiedererkannt hat oder gerade beschäftigt ist.
+    private func armTabIfDismissed(_ ctx: AnyFieldContext) {
+        guard options == nil, shown == nil, settings.assistantReplies, isChat(ctx) else { return }
+        let key = "\(ctx.pid)|\(ctx.windowTitle)"
+        let window = Self.dismissKeys(chat: nil, name: nil, ctx: ctx)
+        if reopen?.key != key {
+            guard dismissedChats.blocks(window) else { return }
+            reopen = (key, "", window)
+        }
+        if keys.allowed != [.confirm] { keys.allowed = [.confirm] }
+        keys.start()
+    }
+
     /// Nach esc: ⇥ im leeren Feld dieses Chats zeigt die Antworten wieder (nur solange man dort bleibt).
     private func armReopen(key: String, signature: String, unblock: [String]) {
         guard options == nil, shown == nil else { return }
@@ -746,16 +766,15 @@ final class AssistantController {
     private func handle(_ key: KeyInterceptor.Key) {
         if options == nil, shown == nil, let r = reopen {
             guard key == .confirm else { return }
-            replyDismissed.remove(r.signature)
-            dismissedChats.unblock(r.unblock)
-            let ctx = focus.readAny(excluded: settings.assistantExcludedSet)
-            if let ctx, let c = optionCache[r.key] {                            // Chat aus WhatsApp/Nachrichten
-                dismissedChats.unblock(Self.dismissKeys(chat: c.chat, name: c.name, ctx: ctx))
-            }
+            if !r.signature.isEmpty { replyDismissed.remove(r.signature) }
+            // Die Sperre des Chats, der gerade offen ist, hebt `showOptions` auf (der Chat wird erst dort erkannt).
+            // Das Fenster selbst bleibt markiert, damit ⇥ in anderen gesperrten Chats auch sofort geht.
+            dismissedChats.unblock(Array(r.unblock.dropFirst()))
+            forceReply = (r.key, Date().addingTimeInterval(60))
             clearReopen()
             replyKey = ""                       // sofort neu schauen (Antworten liegen im Zwischenspeicher)
             lastChange = .distantPast
-            if let ctx { maybeReply(ctx) }
+            if let ctx = focus.readAny(excluded: settings.assistantExcludedSet) { maybeReply(ctx) }
             return
         }
         if options != nil { handleOption(key); return }
@@ -789,11 +808,7 @@ final class AssistantController {
             let sig = shownReplySignature
             if let sig { replyDismissed.insert(sig) }   // diese Antwort nicht wieder zeigen
             hide()   // bleibt aus, bis sich der Text ändert (lastRequested == Text)
-            if let sig {
-                let keys = Self.dismissKeys(chat: nil, name: nil, ctx: s.ctx)
-                dismissedChats.block(keys)
-                armReopen(key: "\(s.ctx.pid)|\(s.ctx.windowTitle)", signature: sig, unblock: keys)
-            }   // ⇥ holt sie zurück
+            if let sig { armReopen(key: "\(s.ctx.pid)|\(s.ctx.windowTitle)", signature: sig, unblock: []) }   // ⇥ holt sie zurück
         default:
             break
         }
