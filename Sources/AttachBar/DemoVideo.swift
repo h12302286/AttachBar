@@ -2,9 +2,11 @@ import AppKit
 import SwiftUI
 import AttachBarCore
 
-/// Produktvideo: AttachBar --demo-video zeigt eine Szene mit erfundenem Chat und der echten Antwortkarte, hinter allen
-/// Fenstern und ohne Fokus. SIGUSR1 startet den Ablauf; aufgenommen wird nur dieses Fenster (ScreenCaptureKit).
-/// Die Szene ist undurchsichtig und die Unschärfe bleibt im Fenster, damit nichts vom echten Bildschirm ins Bild kommt.
+/// Produktvideos: AttachBar --demo-video [reply|complete|improve|translate|picker|inbox] zeigt eine Szene mit erfundenen
+/// Daten und den echten Bauteilen der App, hinter allen Fenstern und ohne Fokus. SIGUSR1 startet den Ablauf;
+/// aufgenommen wird nur dieses Fenster (ScreenCaptureKit). Die Szene ist undurchsichtig, die Unschärfe bleibt im Fenster,
+/// und direkt dahinter liegt ein zweites undurchsichtiges Fenster: So kommt nichts vom echten Bildschirm ins Bild.
+/// Am besten mit CFFIXED_USER_HOME auf einen leeren Ordner starten, dann sieht der Prozess keine echten Daten.
 enum DemoVideo {
     static let size = CGSize(width: 1280, height: 800)
     @MainActor private static var keep: [AnyObject] = []
@@ -13,20 +15,42 @@ enum DemoVideo {
         MainActor.assumeIsolated {
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
-            let state = DemoState()
+            let args = CommandLine.arguments
+            let i = args.firstIndex(of: "--demo-video") ?? 0
+            let scene = i + 1 < args.count && !args[i + 1].hasPrefix("--") ? args[i + 1] : "reply"
+
+            let state: DemoBase
+            let root: AnyView
+            switch scene {
+            case "complete": let s = CompleteDemo(); state = s; root = AnyView(DemoFrame(base: s) { CompleteScene(state: s) })
+            case "improve": let s = ImproveDemo(); state = s; root = AnyView(DemoFrame(base: s) { ImproveScene(state: s) })
+            case "translate": let s = TranslateDemo(); state = s; root = AnyView(DemoFrame(base: s) { TranslateScene(state: s) })
+            case "picker": let s = PickerDemo(); state = s; root = AnyView(DemoFrame(base: s) { PickerScene(state: s) })
+            case "inbox": let s = InboxDemo(); state = s; root = AnyView(DemoFrame(base: s) { InboxScene(state: s) })
+            default: let s = DemoState(); state = s; root = AnyView(DemoFrame(base: s) { ReplyScene(state: s) })
+            }
+
             let vf = NSScreen.main?.visibleFrame ?? CGRect(origin: .zero, size: size)
-            let w = NSWindow(contentRect: NSRect(x: vf.minX + 8, y: vf.minY + 8, width: size.width, height: size.height),
-                             styleMask: [.borderless], backing: .buffered, defer: false)
-            w.isOpaque = true
-            w.backgroundColor = .black
-            w.hasShadow = false
-            w.isReleasedWhenClosed = false
-            w.collectionBehavior = [.canJoinAllSpaces, .stationary]
-            w.appearance = NSAppearance(named: .darkAqua)
-            w.contentView = NSHostingView(rootView: DemoScene(state: state)
+            let frame = NSRect(x: vf.minX + 8, y: vf.minY + 8, width: size.width, height: size.height)
+            func makeWindow() -> NSWindow {
+                let w = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                w.isOpaque = true
+                w.backgroundColor = .black
+                w.hasShadow = false
+                w.isReleasedWhenClosed = false
+                w.collectionBehavior = [.canJoinAllSpaces, .stationary]
+                w.appearance = NSAppearance(named: .darkAqua)
+                return w
+            }
+            // Undurchsichtiger Hintergrund direkt hinter der Szene: Glas-Effekte sehen nur ihn
+            let shield = makeWindow()
+            shield.contentView = NSHostingView(rootView: DemoBackdrop())
+            shield.orderBack(nil)
+            let w = makeWindow()
+            w.contentView = NSHostingView(rootView: root
                 .environment(\.blurWithinWindow, true)
                 .environment(\.colorScheme, .dark))
-            w.orderBack(nil)
+            w.order(.above, relativeTo: shield.windowNumber)
             print("WINDOW \(w.windowNumber)")
 
             signal(SIGUSR1, SIG_IGN)
@@ -34,15 +58,151 @@ enum DemoVideo {
             src.setEventHandler {
                 Task { @MainActor in
                     await state.play()
-                    try? await Task.sleep(for: .seconds(6))
+                    withAnimation(.easeInOut(duration: 0.6)) { state.showEnd = true }
+                    try? await Task.sleep(for: .seconds(10))
                     exit(0)
                 }
             }
             src.resume()
-            keep = [w, state, src as AnyObject]
+            keep = [w, shield, state, src as AnyObject]
             app.run()
         }
         exit(0)
+    }
+}
+
+/// Gemeinsamer Ablauf aller Szenen: Untertitel, eingeblendete Tasten, Zoom, Schlusskarte.
+@MainActor
+class DemoBase: ObservableObject {
+    @Published var caption = ""
+    @Published var key: String?
+    @Published var showEnd = false
+    @Published var zoom: CGFloat = 1
+    @Published var zoomAnchor = UnitPoint.center
+    var endLine = "Replies in your tone. Completions, rewrite and translate in every Mac app."
+
+    func wait(_ s: Double) async { try? await Task.sleep(for: .milliseconds(Int(s * 1000))) }
+
+    func say(_ text: String) {
+        withAnimation(.easeInOut(duration: 0.35)) { caption = text }
+    }
+
+    func press(_ k: String) async {
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { key = k }
+        await wait(0.45)
+        withAnimation(.easeOut(duration: 0.25)) { key = nil }
+    }
+
+    func zoom(to z: CGFloat, at anchor: UnitPoint? = nil, duration: Double = 0.9) {
+        if let anchor { zoomAnchor = anchor }
+        withAnimation(.easeInOut(duration: duration)) { zoom = z }
+    }
+
+    /// Tippt Zeichen für Zeichen (über `apply`, z. B. `{ typed += $0 }`).
+    func type(_ text: String, speed: Double = 0.028, _ apply: (String) -> Void) async {
+        for ch in text {
+            apply(String(ch))
+            await wait(ch == " " ? speed * 0.6 : ch == "\n" ? speed * 6 : speed)
+        }
+    }
+
+    func play() async {}
+}
+
+struct DemoBackdrop: View {
+    static let gradient = LinearGradient(
+        colors: [Color(red: 0.13, green: 0.12, blue: 0.27), Color(red: 0.10, green: 0.14, blue: 0.30),
+                 Color(red: 0.24, green: 0.12, blue: 0.26)],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+    var body: some View { Self.gradient.frame(width: DemoVideo.size.width, height: DemoVideo.size.height) }
+}
+
+/// Bühne: Hintergrund, Inhalt (mit Zoom), Untertitel, Taste oben rechts, Schlusskarte.
+struct DemoFrame<Content: View>: View {
+    @ObservedObject var base: DemoBase
+    let content: Content
+
+    init(base: DemoBase, @ViewBuilder content: () -> Content) {
+        self.base = base
+        self.content = content()
+    }
+
+    var body: some View {
+        ZStack {
+            DemoBackdrop.gradient
+            content
+                .frame(width: DemoVideo.size.width, height: DemoVideo.size.height)
+                .scaleEffect(base.zoom, anchor: base.zoomAnchor)
+
+            if !base.caption.isEmpty, !base.showEnd {
+                Text(base.caption)
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22).padding(.vertical, 11)
+                    .background(Capsule().fill(Color.black.opacity(0.6)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    .id(base.caption)
+                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 30)
+            }
+
+            if let k = base.key {
+                Text(k)
+                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(minWidth: 64, minHeight: 56)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.22)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
+                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.trailing, 48)
+                    .padding(.top, 26)
+            }
+
+            if base.showEnd {
+                DemoEndCard(line: base.endLine)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: DemoVideo.size.width, height: DemoVideo.size.height)
+        .clipped()
+    }
+}
+
+/// Wie ein Mac-Fenster: Ampel, Titel, dunkler Inhalt.
+struct DemoWindow<Content: View>: View {
+    var title = ""
+    let content: Content
+
+    init(title: String = "", @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                HStack(spacing: 8) {
+                    ForEach([Color(red: 1, green: 0.37, blue: 0.34), Color(red: 1, green: 0.74, blue: 0.18),
+                             Color(red: 0.16, green: 0.79, blue: 0.25)], id: \.self) { c in
+                        Circle().fill(c).frame(width: 12, height: 12)
+                    }
+                    Spacer()
+                }
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.75))
+            }
+            .padding(.horizontal, 16).frame(height: 44)
+            .background(Color(red: 0.14, green: 0.14, blue: 0.16))
+            Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .background(Color(red: 0.11, green: 0.11, blue: 0.13))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
     }
 }
 
@@ -53,8 +213,10 @@ struct DemoMessage: Identifiable, Equatable {
     let time: String
 }
 
+// MARK: Antworten im Chat
+
 @MainActor
-final class DemoState: ObservableObject {
+final class DemoState: DemoBase {
     @Published var messages: [DemoMessage] = [
         .init(text: "good luck today!! you've got this 💪", own: true, time: "09:12"),
         .init(text: "thank youuu, so nervous", own: false, time: "09:15"),
@@ -63,33 +225,17 @@ final class DemoState: ObservableObject {
         .init(text: "ok I have news", own: false, time: "18:02"),
         .init(text: "??? tell me right now", own: true, time: "18:02"),
     ]
-    @Published var caption = ""
     @Published var input = ""
-    @Published var key: String?
     @Published var glowStart: Date?
     @Published var cardVisible = false
-    @Published var showEnd = false
     @Published var typing = false
-    @Published var zoom: CGFloat = 1
     let card = ReplyOptionsModel()
-
-    private func wait(_ s: Double) async { try? await Task.sleep(for: .milliseconds(Int(s * 1000))) }
-
-    private func say(_ text: String) {
-        withAnimation(.easeInOut(duration: 0.35)) { caption = text }
-    }
-
-    private func press(_ k: String) async {
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { key = k }
-        await wait(0.45)
-        withAnimation(.easeOut(duration: 0.25)) { key = nil }
-    }
 
     private func add(_ m: DemoMessage) {
         withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { messages.append(m) }
     }
 
-    func play() async {
+    override func play() async {
         let replies: [InboxPrompt.Suggestion] = [
             .init(label: "Celebrate", text: "Lena!! you passed stats 🎉 so proud of you, drinks tonight are on me"),
             .init(label: "Ask how", text: "omg congrats! how was the second question, as bad as everyone said?"),
@@ -113,7 +259,7 @@ final class DemoState: ObservableObject {
         card.appeared = false
         cardVisible = true
         withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { card.appeared = true }
-        withAnimation(.easeInOut(duration: 0.9)) { zoom = 1.55 }
+        zoom(to: 1.55, at: UnitPoint(x: 0.80, y: 0.86))
         await wait(1.3)
         withAnimation(.easeOut(duration: 0.25)) {
             card.items = replies
@@ -137,7 +283,7 @@ final class DemoState: ObservableObject {
         glowStart = Date()
         await wait(1.3)
 
-        withAnimation(.easeInOut(duration: 0.8)) { zoom = 1 }
+        zoom(to: 1, duration: 0.8)
         say("Sent. In your words, with one keystroke.")
         await press("↩")
         let sent = input
@@ -149,65 +295,16 @@ final class DemoState: ObservableObject {
         withAnimation { typing = false }
         add(.init(text: "YESSS see you there 🥂", own: false, time: "18:05"))
         await wait(1.8)
-
-        withAnimation(.easeInOut(duration: 0.6)) { showEnd = true }
-        await wait(4.0)
     }
 }
 
-// MARK: Szene
-
-struct DemoScene: View {
+struct ReplyScene: View {
     @ObservedObject var state: DemoState
-
-    private static let backdrop = LinearGradient(
-        colors: [Color(red: 0.13, green: 0.12, blue: 0.27), Color(red: 0.10, green: 0.14, blue: 0.30),
-                 Color(red: 0.24, green: 0.12, blue: 0.26)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-
     var body: some View {
-        ZStack {
-            Self.backdrop
-            DemoChatWindow(state: state)
-                .frame(width: 1040, height: 640)
-                .padding(.top, 104)
-                .frame(maxHeight: .infinity, alignment: .top)
-                // Beim Zeigen der Karte sanft auf sie zoomen (unten rechts im Chat), damit man sie auf dem Handy lesen kann
-                .scaleEffect(state.zoom, anchor: UnitPoint(x: 0.80, y: 0.86))
-
-            if !state.caption.isEmpty, !state.showEnd {
-                Text(state.caption)
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22).padding(.vertical, 11)
-                    .background(Capsule().fill(Color.black.opacity(0.55)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-                    .id(state.caption)
-                    .transition(.opacity.combined(with: .offset(y: 6)))
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 30)
-            }
-
-            if let k = state.key {
-                Text(k)
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .frame(width: 64, height: 56)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.16)))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
-                    .transition(.scale(scale: 0.7).combined(with: .opacity))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.trailing, 48)
-                    .padding(.top, 26)
-            }
-
-            if state.showEnd {
-                DemoEndCard()
-                    .transition(.opacity)
-            }
-        }
-        .frame(width: DemoVideo.size.width, height: DemoVideo.size.height)
+        DemoChatWindow(state: state)
+            .frame(width: 1040, height: 640)
+            .padding(.top, 104)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -360,6 +457,7 @@ struct DemoChatWindow: View {
 }
 
 struct DemoEndCard: View {
+    var line = "Replies in your tone. Completions, rewrite and translate in every Mac app."
     var body: some View {
         ZStack {
             LinearGradient(colors: [Color(red: 0.08, green: 0.07, blue: 0.16), Color(red: 0.06, green: 0.08, blue: 0.18),
@@ -371,7 +469,7 @@ struct DemoEndCard: View {
                     .font(.system(size: 58, weight: .medium))
                     .foregroundStyle(LinearGradient(colors: Array(Glow.colors.prefix(4)), startPoint: .topLeading, endPoint: .bottomTrailing))
                 Text("AttachBar").font(.system(size: 56, weight: .bold)).foregroundStyle(.white)
-                Text("Replies in your tone. Completions, rewrite and translate in every Mac app.")
+                Text(line)
                     .font(.system(size: 22)).foregroundStyle(.white.opacity(0.8))
                 Text("Free and open source  ·  github.com/h12302286/AttachBar")
                     .font(.system(size: 19, weight: .medium)).foregroundStyle(.white.opacity(0.65))

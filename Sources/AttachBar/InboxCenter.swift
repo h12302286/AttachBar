@@ -495,10 +495,12 @@ final class InboxWindowController: NSObject, NSWindowDelegate {
 
 /// Seitenleisten-Material wie in Mail und Nachrichten.
 struct SidebarMaterial: NSViewRepresentable {
+    @Environment(\.blurWithinWindow) private var withinWindow
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
         v.material = .sidebar
-        v.blendingMode = .behindWindow
+        v.blendingMode = withinWindow ? .withinWindow : .behindWindow
         v.state = .followsWindowActiveState
         return v
     }
