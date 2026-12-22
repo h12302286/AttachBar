@@ -19,7 +19,6 @@ final class SetupController: ObservableObject {
     @Published var contacts = false
     /// Konten, aus denen die Kalender-App Termine hat (iCloud, Google, Exchange …), nur lokal angezeigt.
     @Published var calendarAccounts: [String] = []
-    @Published var chromeConnected = false
     @Published var keyDraft = ""
     @Published var hasKey = false
     @Published var learn = Learn.idle
@@ -55,7 +54,6 @@ final class SetupController: ObservableObject {
             })
             calendarAccounts = names.sorted()
         }
-        chromeConnected = !ExtensionBridge.shared.connectedBrowserPids.isEmpty
         hasKey = keyIsSet
     }
 
@@ -282,10 +280,11 @@ struct SetupView: View {
     // 3. KI-Anbieter
     private var provider: some View {
         VStack(spacing: 0) {
-            title("cpu", "Choose your AI", "Suggestions are written by a language model with your own API key. Gemini has a free tier and is the fastest.")
+            title("cpu", "Choose your AI", "Apple Intelligence works right away for free. With your own key, Gemini (free tier) or Claude write stronger replies.")
             VStack(alignment: .leading, spacing: 14) {
                 Picker("", selection: Binding(get: { model.settings.assistantProvider },
                                               set: { model.settings.assistantProvider = $0; model.refresh(); model.onProviderChange() })) {
+                    Text("Apple (free)").tag("apple")
                     Text("Gemini").tag("gemini")
                     Text("Vertex AI").tag("vertex")
                     Text("Claude").tag("claude")
@@ -293,6 +292,11 @@ struct SetupView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden()
                 switch model.settings.assistantProvider {
+                case "apple":
+                    Text(AppleIntelligence.isAvailable
+                         ? "Apple Intelligence writes on your Mac: free, no key, nothing leaves the Mac. You can add Gemini or Claude later for stronger replies."
+                         : "Apple Intelligence isn't on yet: System Settings → Apple Intelligence & Siri. Or pick Gemini, which has a free tier.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 case "local":
                     Text("Nothing leaves your Mac. File suggestions and the Message Center work; written suggestions and replies need a model.")
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -349,13 +353,6 @@ struct SetupView: View {
                     connectCard("sparkle", "Claude app", done: ClaudeDesktopConfig.isConnected) {
                         Text("Lets the Claude desktop app read open messages and your memory and draft replies in your tone.")
                         ClaudeConnectorRow()
-                    }
-                    connectCard("puzzlepiece.extension", "Chrome extension", done: model.chromeConnected) {
-                        Text("Drops files from ⌥ Space straight into upload fields on web pages. In Chrome open chrome://extensions, turn on Developer mode, click \"Load unpacked\" and choose the folder AttachBar shows you.")
-                        Button("Show extension folder") {
-                            _ = NativeHostInstaller.install()
-                            NSWorkspace.shared.activateFileViewerSelecting([NativeHostInstaller.extensionFolder])
-                        }
                     }
                 }
                 .padding(.bottom, 8)

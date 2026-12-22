@@ -6,7 +6,7 @@ import NaturalLanguage
 
 /// Eine Fundstelle aus den eigenen Daten (Kalender, Mail, Datei, Kontakt).
 public struct AssistantSnippet: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Sendable { case event, mail, file, contact }
+    public enum Kind: String, Sendable { case event, mail, file, contact, link, chat }
     public let id: String
     public let kind: Kind
     /// Kurzer Titel, z. B. Termin- oder Dateiname.
@@ -30,6 +30,8 @@ public struct AssistantSnippet: Equatable, Sendable, Identifiable {
         case .mail: return "Mail"
         case .file: return "Datei"
         case .contact: return "Kontakt"
+        case .link: return "Link"
+        case .chat: return "Chat"
         }
     }
 
@@ -40,6 +42,8 @@ public struct AssistantSnippet: Equatable, Sendable, Identifiable {
         case .mail: return "Mail"
         case .file: return "File"
         case .contact: return "Contact"
+        case .link: return "Link"
+        case .chat: return "Chat"
         }
     }
 }
@@ -697,8 +701,11 @@ public enum CompletionPrompt {
     public static func clean(_ completion: String, after text: String) -> String? {
         var c = completion.replacingOccurrences(of: "\n", with: " ")
         if c.count > 140 { c = String(c.prefix(140)) }
+        // Kleine Modelle wiederholen manchmal den ganzen angefangenen Satz (auch klein und ohne Komma): weg damit
+        c = withoutEcho(c, of: text)
         // Modell wiederholt manchmal das Ende des Textes
-        let tail = String(text.suffix(60))
+        var tail = String(text.suffix(60))
+        while tail.last?.isWhitespace == true { tail.removeLast() }
         for k in stride(from: min(tail.count, c.count), through: 3, by: -1) {
             if tail.hasSuffix(String(c.prefix(k))) { c = String(c.dropFirst(k)); break }
         }
@@ -717,6 +724,24 @@ public enum CompletionPrompt {
         let trimmed = c.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed.rangeOfCharacter(from: .letters.union(.decimalDigits)) != nil else { return nil }
         return c
+    }
+
+    /// Beginnt der Vorschlag mit dem angefangenen Satz (Groß/klein und Satzzeichen egal), nur den Rest behalten.
+    public static func withoutEcho(_ completion: String, of text: String) -> String {
+        func words(_ s: String) -> [String] {
+            s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        }
+        let sentence = AssistantText.currentSentence(text)
+        let typed = words(sentence.isEmpty ? text : sentence)
+        let comp = words(completion)
+        guard typed.count >= 2, comp.count >= typed.count, Array(comp.prefix(typed.count)) == typed else { return completion }
+        // Im Original die gleiche Anzahl Wörter überspringen
+        var rest = Substring(completion)
+        for _ in 0..<typed.count {
+            rest = rest.drop(while: { !($0.isLetter || $0.isNumber) })
+            rest = rest.drop(while: { $0.isLetter || $0.isNumber })
+        }
+        return String(rest)
     }
 
     /// "Grüssen" (Schweizer Schreibung) nur, wenn die Person selbst so schreibt oder in der Schweiz ist; sonst "Grüßen".

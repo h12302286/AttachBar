@@ -1,7 +1,8 @@
 # AttachBar
 
 **A writing assistant for your Mac that knows what you know.** It completes your sentences in any app,
-prepares replies to your messages in your own tone, and puts the right file in front of you when you need it.
+prepares replies to your messages in your own tone, finds the link you are about to look for, and gets you ready
+for your meetings.
 It lives in the menu bar, works in every app, and keeps your data on your Mac.
 
 [![CI](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml/badge.svg)](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml)
@@ -20,12 +21,14 @@ It lives in the menu bar, works in every app, and keeps your data on your Mac.
 - **Works everywhere.** Any text field in any app: WhatsApp, Messages, Mail, Outlook, Slack, Notion, the browser.
 - **Knows your context.** Your calendar, contacts, the chat that is open and what you just read, so a
   suggested time is really free and an address is really the right one.
-- **Your data stays on your Mac.** Messages are read locally. Only the text needed for one suggestion goes to
-  the AI provider you choose, with your own key.
+- **Your data stays on your Mac.** Messages are read locally. With Apple Intelligence the writing happens on your
+  Mac too. With Gemini or Claude, only the text needed for one task goes to that provider, with your own key.
 
 ## Install
 
-You need macOS 14 (Sonoma) or newer and an API key for a language model (Google Gemini has a free tier).
+You need macOS 14 (Sonoma) or newer. On macOS 26 or newer with Apple Intelligence turned on, AttachBar works
+right away, free and without a key. Otherwise you need an API key (Google Gemini has a free tier). Gemini and
+Claude also write better replies than Apple's on-device model.
 
 **Option A: download.** Get **AttachBar-x.y.z.dmg** from the
 [latest release](https://github.com/h12302286/AttachBar/releases/latest), open it and drag AttachBar into Applications.
@@ -53,8 +56,8 @@ AttachBar opens a short setup guide:
 
 1. **Permissions.** Accessibility (required), plus Full Disk Access for WhatsApp and Messages, Calendar and
    Contacts (optional). Each shows a live check mark once granted.
-2. **Your AI.** Gemini, Claude or local only. Paste your key; it is stored in your macOS Keychain.
-   Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (free tier) or
+2. **Your AI.** Apple Intelligence (free, no key), Gemini, Claude or local only. A key is stored in your macOS
+   Keychain. Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (free tier) or
    [console.anthropic.com](https://console.anthropic.com/settings/keys).
 3. **Learning your style.** AttachBar reads your own sent messages on your Mac and shows what it learned:
    your language, typical length, emojis, greetings, and with how many people you write in a different tone.
@@ -135,11 +138,41 @@ and grammar fixed, in the same language, tone and structure, with every changed 
 choose between the improved version, *only corrected* (your wording, just the mistakes fixed), a shorter one
 and one in another tone; **Return** or **Tab** replaces the selection, **esc** closes.
 
+### Links you were about to search for
+Type "Here is the link to the summer party:" in a chat or mail and AttachBar looks up the link in your own mails
+and chats and offers it. **Tab** inserts it. The card shows where it comes from, for example "From 12 mails". This
+search runs on your Mac.
+
+When you ask someone for a link, a file or a date, AttachBar first checks whether the answer is already on your Mac.
+
+### ⌥⌘K Meetings
+Your next meetings in one window. For each one, AttachBar can prepare a short brief from your calendar, mails and
+chats: what it is about, the last status, open points and questions to ask, with the source next to it.
+
+- **Add appointments** right in the window, to the calendar you choose (iCloud, Outlook, Google, any calendar on
+  your Mac).
+- **Appointments you agreed on** in a chat or mail are spotted and suggested. Nothing is added without your OK.
+
+### WhatsApp assistant in your own chat (optional)
+Write "attachbar" to yourself in WhatsApp and connect it in the Meetings window. From then on you can write to your
+own chat from your phone: "put lunch with Jonas on Thursday at 12 in my calendar", "buy milk" (goes on a to-do
+list), or a question about your meetings, mails and chats. "rückgängig" removes the last event it added.
+
+Good to know:
+
+- Its fixed messages and commands are in **German** for now.
+- Your Mac has to be awake with WhatsApp open, because the assistant runs there and not on a server.
+- It only writes to your own chat. Before each message it checks the title of the open chat, and it pauses if a
+  message does not arrive there.
+
 ### ⌥ Space quick picker
 Your newest files, screenshots and downloads, one keystroke away in any app. Search for everything else.
-Enter inserts the file: into an Open dialog, an upload field on a web page (Chrome extension) or by pasting.
+Enter inserts the file: into an Open dialog or by pasting.
 To send several files at once, mark them with **⇧↑/⇧↓**, **⌘-click** or **⇧-click**. Marks stay while you
 search for the next file, so you can collect files from different places; **Enter** inserts them all.
+
+### Your own shortcuts
+Every tool shortcut can be changed or removed in Settings → Shortcuts.
 
 ### Memory
 A local, encrypted long-term memory of links, your own messages, accepted suggestions and facts from pages
@@ -184,7 +217,7 @@ have to grant Accessibility again each time. Create a self-signed certificate on
 |---|---|
 | Accessibility | Read the text field you are typing in and insert completions |
 | Full Disk Access | Read the local WhatsApp, iMessage and Apple Mail databases (read only) |
-| Calendar, Reminders, Contacts | Ground suggestions in your schedule and address book |
+| Calendar, Reminders, Contacts | Ground suggestions in your schedule and address book, add appointments you confirm |
 | Automation (Chrome, Safari) | Optional: titles and addresses of open tabs |
 
 Every source can be switched off in Settings. If a permission seems stuck after a rebuild:
@@ -195,15 +228,12 @@ tccutil reset Accessibility local.attachbar.AttachBar
 
 ## More setup (optional)
 
-1. **Language model.** Change it any time in Settings → Writing assistant → *Write with* (Gemini, Vertex AI,
-   Claude or local only).
+1. **Language model.** Change it any time in Settings → Writing assistant → *Write with* (Apple Intelligence,
+   Gemini, Vertex AI, Claude or local only).
 2. **Outlook / Microsoft 365 (optional).** Register an app in Microsoft Entra (public client, redirect URI
    `http://localhost`, delegated permissions `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `offline_access`) and paste its
    client ID in Settings under *Mail (Microsoft 365)*. Apple Mail needs no setup.
-3. **Chrome extension (optional).** Settings → Chrome extension shows the folder. In Chrome open
-   `chrome://extensions`, turn on Developer mode, *Load unpacked*, choose that folder. It updates itself
-   when the app updates.
-4. **Claude connector (optional).** Turn on *Claude connector* in Settings and restart AttachBar.
+3. **Claude connector (optional).** Turn on *Claude connector* in Settings and restart AttachBar.
 
 Try everything without your own data:
 
@@ -216,12 +246,17 @@ Demo mode shows invented conversations and never sends anything.
 ## Privacy
 
 - Text you type stays in memory only while a suggestion is computed. No keystroke logging.
-- What is sent to the language model you chose: the sentences before the cursor, the visible text of the
-  current window, and a few matching context lines (events, contacts, memory entries). Nothing else.
+- With Apple Intelligence, the text is processed on your Mac.
+- With Gemini, Vertex AI or Claude, this is sent to the provider you chose, and only there: the sentences before the
+  cursor, the visible text of the current window, the open chat or mail, and a few matching context lines (events,
+  contacts, memory entries, snippets from related chats and mails).
+- Some features work in the background: reply drafts for new messages, and spotting appointments. For these, the
+  conversation in question goes to the same provider. Both can be switched off in Settings.
 - Short-term memory lives in RAM, expires after 20 minutes and is cleared when the Mac locks.
 - Long-term memory is stored only on this Mac, encrypted with AES-256, and forgotten after the period
   you choose.
-- Messages are only sent when you press Send (with five seconds to undo).
+- Messages to other people are only sent when you press Send (with five seconds to undo). The optional WhatsApp
+  assistant sends messages by itself, but only to your own chat, and only after you connected it.
 
 ## Project layout
 
@@ -229,7 +264,6 @@ Demo mode shows invented conversations and never sends anything.
 |---|---|
 | `Sources/AttachBarCore` | Pure logic without UI or permissions: prompts, tone profiles, completion filters, calendar math, matching. Fully unit tested. |
 | `Sources/AttachBar` | The menu bar app: AppKit and SwiftUI, Accessibility, data sources, language model clients |
-| `ChromeExtension` | Inserts files into upload fields on web pages |
 | `Tests/AttachBarCoreTests` | Unit tests (`scripts/test.sh` or `swift test`) |
 | `Tests/eval` | Evaluation sets for completions and replies, with invented data |
 
@@ -244,7 +278,7 @@ build/AttachBar.app/Contents/MacOS/AttachBar --reply-eval "$PWD/Tests/eval/repli
 build/AttachBar.app/Contents/MacOS/AttachBar --reply-eval "$PWD/Tests/eval/replies_chat.json"
 ```
 
-Both call the configured language model and cost a little API credit. `Tests/eval/LOG.md` records what
+They call the configured language model and cost a little API credit. `Tests/eval/LOG.md` records what
 changed and how the scores moved. Change the prompt or the filters, run the dev set, then confirm on the
 holdout set (`*_holdout.json`) before you keep a change.
 

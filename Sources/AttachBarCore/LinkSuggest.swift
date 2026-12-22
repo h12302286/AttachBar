@@ -123,15 +123,18 @@ public enum LinkSuggest {
     }
 
     /// Echte Web-Adresse mit Host wie "example.com" (nicht "http://tel.:+49 …").
-    static func isWebAddress(_ url: String) -> Bool {
+    public static func isWebAddress(_ url: String) -> Bool {
         host(bare(url)).range(of: "^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,}(:[0-9]+)?$", options: .regularExpression) != nil
     }
 
     /// Outlook-Schutzlinks ("…safelinks.protection.outlook.com/?url=…") auf die echte Adresse zurückführen.
     /// Auch Weiterleitungen über urlwatch.com ("?b=" + Base64 der Adresse).
-    static func unwrap(_ url: String) -> String {
+    public static func unwrap(_ url: String) -> String {
         guard let c = URLComponents(string: url), let items = c.queryItems else { return url }
-        if url.contains("safelinks.protection.outlook.com"), let inner = items.first(where: { $0.name == "url" })?.value, inner.hasPrefix("http") {
+        // Schutz-Weiterleitungen (Outlook Safe Links, Trend Micro und ähnliche) mit der echten Adresse in "url="
+        let l = url.lowercased()
+        if l.contains("safelinks.protection.outlook.com") || l.contains("urlprotect") || l.contains("/clicktime/"),
+           let inner = items.first(where: { $0.name.lowercased() == "url" })?.value, inner.lowercased().hasPrefix("http") {
             return inner
         }
         if url.contains("urlwatch.com"), var b = items.first(where: { $0.name == "b" })?.value {

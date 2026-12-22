@@ -86,9 +86,9 @@ struct ClaudeImageDescriber {
         return parsed
     }
 
-    /// Verkleinert auf max. 768 px. JPEG für Fotos, PNG wenn Transparenz wichtig ist (Sticker).
-    static func encodeImage(_ url: URL, keepAlpha: Bool) -> (Data, String)? {
-        guard let img = ImageAnalyzer.loadImage(url, maxPixel: 768) else { return nil }
+    /// Verkleinert auf `maxPixel` (Standard 768 px). JPEG für Fotos, PNG wenn Transparenz wichtig ist (Sticker).
+    static func encodeImage(_ url: URL, keepAlpha: Bool, maxPixel: Int = 768) -> (Data, String)? {
+        guard let img = ImageAnalyzer.loadImage(url, maxPixel: maxPixel) else { return nil }
         let out = NSMutableData()
         let type = keepAlpha ? UTType.png : UTType.jpeg
         guard let dest = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil) else { return nil }

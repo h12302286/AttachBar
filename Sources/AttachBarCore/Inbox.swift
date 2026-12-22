@@ -21,9 +21,56 @@ public struct InboxMessage: Equatable, Sendable, Codable {
     public let text: String
     public let date: Date
     public let isFromMe: Bool
+    /// Bild in der Nachricht (Foto, Screenshot, Sticker): Pfad der Datei auf dem Mac, falls geladen.
+    public var imagePath: String?
+    /// Lokale Beschreibung des Bildes (Apple Vision): was zu sehen ist und welcher Text darin steht.
+    public var imageNote: String?
 
-    public init(id: String, sender: String, text: String, date: Date, isFromMe: Bool) {
+    public init(id: String, sender: String, text: String, date: Date, isFromMe: Bool,
+                imagePath: String? = nil, imageNote: String? = nil) {
         self.id = id; self.sender = sender; self.text = text; self.date = date; self.isFromMe = isFromMe
+        self.imagePath = imagePath; self.imageNote = imageNote
+    }
+
+    /// Text für das Modell: Platzhalter wie "[Image]" werden durch die Bildbeschreibung ersetzt,
+    /// eine Bildunterschrift bleibt stehen und bekommt die Beschreibung angehängt.
+    public var promptText: String {
+        guard let note = imageNote, !note.isEmpty else { return text }
+        let image = "[Bild: \(note)]"
+        return ChatImages.isPlaceholder(text) ? image : text + " " + image
+    }
+}
+
+/// Bilder in Chats: welche Bilder das Modell sehen soll und wie sie als Text beschrieben werden.
+public enum ChatImages {
+    public static let placeholders: Set<String> = ["[Image]", "[Sticker]", "[Attachment]"]
+
+    public static func isPlaceholder(_ text: String) -> Bool { placeholders.contains(text) }
+
+    /// Die neuesten Bilder der anderen Person, auf die es für eine Antwort ankommt: zuerst die aus den
+    /// unbeantworteten Nachrichten, sonst die aus den letzten Nachrichten. Älteste zuerst.
+    public static func relevant(_ c: Conversation, max: Int = 3, lookback: Int = 8) -> [InboxMessage] {
+        let open = c.unanswered.filter { $0.imagePath != nil }
+        let recent = c.messages.suffix(lookback).filter { !$0.isFromMe && $0.imagePath != nil }
+        return Array((open.isEmpty ? recent : open).suffix(max))
+    }
+
+    /// Kurzbeschreibung aus der lokalen Analyse, z. B. "Sticker · Text im Bild: \"Happy Birthday\"" oder
+    /// "Foto, erkannt: dog, beach".
+    public static func note(labels: [String], text: String, isSticker: Bool) -> String {
+        var parts: [String] = []
+        let ignored: Set<String> = ["structure", "material", "textile", "liquid", "consumer electronics"]
+        let words = text.split(whereSeparator: \.isWhitespace)
+        let isDocument = words.count >= 25 || labels.contains("document") || labels.contains("screenshot")
+        let kind = isSticker ? "Sticker" : isDocument ? "Screenshot oder Dokument" : "Foto"
+        let shown = labels.filter { !ignored.contains($0) && !(isDocument && ["document", "screenshot", "text"].contains($0)) }.prefix(6)
+        parts.append(shown.isEmpty ? kind : "\(kind), erkannt: \(shown.joined(separator: ", "))")
+        let clean = words.joined(separator: " ")
+        if !clean.isEmpty {
+            let cut = clean.count > 500 ? String(clean.prefix(500)) + " …" : clean
+            parts.append("Text im Bild: \"\(cut)\"")
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -207,10 +254,18 @@ public struct ToneProfile: Equatable, Sendable, Codable {
         }
         p.address = du > sie * 2 && du > 0 ? .du : sie > du && sie > 0 ? .sie : .unknown
 
-        let r = NLLanguageRecognizer()
-        r.languageConstraints = [.german, .english, .french, .spanish, .italian]
-        r.processString(msgs.suffix(40).joined(separator: "\n"))
-        p.language = r.dominantLanguage?.rawValue ?? "de"
+        // Sprache je Nachricht und Mehrheit: zusammengeklebte Texte (Deutsch, Englisch, Signaturen) erkennt die
+        // Spracherkennung sonst gern falsch, etwa als Französisch
+        var votes: [String: Int] = [:]
+        for m in msgs.suffix(40) { if let l = InboxPrompt.language(of: InboxPrompt.ownPart(m)) { votes[l, default: 0] += 1 } }
+        if let top = votes.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }) {
+            p.language = top.key
+        } else {
+            let r = NLLanguageRecognizer()
+            r.languageConstraints = [.german, .english, .french, .spanish, .italian]
+            r.processString(msgs.suffix(40).joined(separator: "\n"))
+            p.language = r.dominantLanguage?.rawValue ?? "de"
+        }
 
         func most(_ options: [String], at: (String) -> String) -> String {
             var count: [String: Int] = [:]
@@ -294,6 +349,12 @@ public struct ToneProfile: Equatable, Sendable, Codable {
 
 /// Damit Antworten klingen wie selbst getippt und nicht wie von einer KI.
 public enum Humanize {
+    /// Gedankenstriche (lang und mit Leerzeichen kurz) durch Kommas ersetzen.
+    public static func noDashes(_ s: String) -> String {
+        s.replacingOccurrences(of: " — ", with: ", ").replacingOccurrences(of: "—", with: ", ")
+            .replacingOccurrences(of: " – ", with: ", ")
+    }
+
     public static let rules = """
     Klinge wie ein Mensch, der schnell selbst tippt, nicht wie eine KI: einfache, kurze Sätze in Alltagssprache, \
     so wie in den echten Beispielen der Person. Direkt sagen, was Sache ist. Nicht den Inhalt der anderen Nachricht \
@@ -338,6 +399,11 @@ public enum InboxPrompt {
     5. Mails: vollständig mit Anrede und Gruß wie im Profil, Zeilenumbrüche mit \\n. Chats: kein Gruß am Ende, außer \
     das Profil zeigt einen.
     6. Kein Markdown, keine Anführungszeichen um den Text.
+    7. Bilder: "[Bild: …]" im Verlauf beschreibt ein geschicktes Foto, einen Screenshot oder Sticker (lokal \
+    erkannt, kann ungenau sein). Liegen Bilder bei, gehören sie in derselben Reihenfolge zu diesen Nachrichten: \
+    schau sie dir genau an. Fragt jemand etwas zum Bild ("was meinst du?", "welches nehmen?", "kannst du das \
+    lesen?"), beantworte genau das, konkret mit dem, was zu sehen ist. Erfinde nichts, was weder im Bild noch \
+    in der Beschreibung steht.
     \(Humanize.rules)
     Antworte nur mit JSON: {"replies":[{"label":"zwei, drei Wörter","text":"…"}, …]}
     """
@@ -359,7 +425,7 @@ public enum InboxPrompt {
         var block: [String] = []
         for m in c.messages.reversed() {
             let who = m.isFromMe ? "Ich" : (m.sender.isEmpty ? c.name : m.sender)
-            let line = "[\(short.string(from: m.date))] \(who): \(String(m.text.prefix(c.channel == .mail ? 3000 : 600)))"
+            let line = "[\(short.string(from: m.date))] \(who): \(String(m.promptText.prefix(c.channel == .mail ? 3000 : 900)))"
             if total + line.count > 6000 { break }
             block.insert(line, at: 0)
             total += line.count
@@ -423,8 +489,28 @@ public enum InboxPrompt {
     /// Sprache der unbeantworteten Nachrichten ("de", "en", …), nur wenn sie eindeutig ist. Darauf wird geantwortet,
     /// nicht in der Sprache früherer eigener Nachrichten.
     public static func replyLanguage(_ c: Conversation) -> String? {
-        let text = c.unanswered.map(\.text).joined(separator: "\n")
+        // Die neueste Nachricht entscheidet (ohne zitierten Verlauf darunter): schreibt jemand erst englisch und
+        // dann auf Deutsch nach, wird auf Deutsch geantwortet. Nur wenn sie zu kurz ist, zählen alle offenen.
+        if let newest = c.unanswered.last, let lang = language(of: ownPart(newest.text)) { return lang }
+        let text = c.unanswered.map { ownPart($0.text) }.joined(separator: "\n")
         return language(of: text)
+    }
+
+    /// Text einer Nachricht ohne das, was darunter zitiert ist ("Am … schrieb …", "On … wrote:", "From:", "> …").
+    public static func ownPart(_ text: String) -> String {
+        var kept: [Substring] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let l = line.trimmingCharacters(in: .whitespaces).lowercased()
+            if l.hasPrefix(">") || l.hasPrefix("-----original") || l.hasPrefix("________")
+                || l.hasPrefix("from:") || l.hasPrefix("von:") || l.hasPrefix("de :") || l.hasPrefix("de:")
+                || (l.hasPrefix("on ") && l.hasSuffix("wrote:")) || (l.hasPrefix("am ") && l.hasSuffix("schrieb:"))
+                || (l.hasPrefix("am ") && l.contains(" schrieb ")) {
+                break
+            }
+            kept.append(line)
+        }
+        let own = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? text : own
     }
 
     /// Erkannte Sprache eines Textes, nil bei zu wenig Text oder unsicherer Erkennung.

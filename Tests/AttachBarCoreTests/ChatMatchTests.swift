@@ -20,6 +20,23 @@ struct ChatMatchTests {
         #expect(ChatMatch.best(in: all, screen: "nichts davon", window: "WhatsApp") == nil)
     }
 
+    @Test func photoWithoutCaptionStillFindsTheChat() {
+        func m(_ id: String, _ text: String, me: Bool = false, image: String? = nil) -> InboxMessage {
+            InboxMessage(id: id, sender: "", text: text, date: Date(), isFromMe: me, imagePath: image)
+        }
+        let anna = Conversation(channel: .whatsapp, chatID: "a", name: "Anna", isGroup: false, handle: "a", messages: [
+            m("1", "welche jacke soll ich nehmen?"), m("2", "[Image]", image: "/a.jpg"), m("3", "[Image]", image: "/b.jpg")])
+        let jonas = chat("j", "Jonas", .whatsapp, "kommst du samstag zur party?")
+        // Earlier text of the same person is visible above the photos
+        let screen = "welche jacke soll ich nehmen?\nPhoto, 11:08, Received from Anna\nPhoto, 11:08, Received from Anna"
+        #expect(ChatMatch.best(in: [anna, jonas], screen: screen, window: "WhatsApp")?.chatID == "a")
+        // Only the photo is visible: found by the name next to it
+        #expect(ChatMatch.best(in: [anna, jonas], screen: "Photo, 11:08, Received from Anna", window: "WhatsApp")?.chatID == "a")
+        // A newer text that is not on screen still means a different chat state: no guess
+        let later = Conversation(channel: .whatsapp, chatID: "a", name: "Anna", isGroup: false, handle: "a", messages: anna.messages + [m("4", "hallo??")])
+        #expect(ChatMatch.best(in: [later, jonas], screen: "welche jacke soll ich nehmen?", window: "WhatsApp") == nil)
+    }
+
     @Test func nearDuplicateOptionsAreFlagged() {
         #expect(ReplyEvalFile.hasNearDuplicates(["ja bin dabei am samstag", "ja bin am samstag dabei!"]))
         #expect(!ReplyEvalFile.hasNearDuplicates(["ja bin dabei", "sorry, samstag klappt nicht", "wann genau?"]))

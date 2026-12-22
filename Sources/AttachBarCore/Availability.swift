@@ -10,6 +10,48 @@ public enum DateMentions {
     private static let monthsEN = ["january", "february", "march", "april", "may", "june", "july", "august", "september",
                                    "october", "november", "december"]
 
+    /// Werktage eines Zeitraums im Text. Ohne Monat: der aktuelle, oder der nächste, wenn der Tag schon vorbei ist.
+    static func rangeDays(_ lower: String, today: Date, calendar cal: Calendar) -> [Date] {
+        let months = (monthsDE + monthsEN).map { String($0.prefix(3)) }.joined(separator: "|")
+        let m = "(?:\\s*(?:(\\d{1,2})\\.|(\(months))[a-zä]*\\.?))?"
+        let pattern = "(?:zwischen|vom|von|ab|between|from)\\s+(?:dem\\s+|the\\s+)?(?:(\(months))[a-zä]*\\.?\\s+)?(\\d{1,2})(?:\\.|st|nd|rd|th)?\(m)"
+            + "\\s*(?:und|bis|and|to|until|-|–)\\s*(?:zum\\s+|dem\\s+|the\\s+)?(?:(\(months))[a-zä]*\\.?\\s+)?(\\d{1,2})(?:\\.|st|nd|rd|th)?\(m)"
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let names = monthsDE.map { String($0.prefix(3)) } + monthsEN.map { String($0.prefix(3)) }
+        func month(_ match: NSTextCheckingResult, number: Int, name: [Int]) -> Int? {
+            if let r = Range(match.range(at: number), in: lower), let n = Int(lower[r]), (1...12).contains(n) { return n }
+            for i in name {
+                if let r = Range(match.range(at: i), in: lower), let idx = names.firstIndex(of: String(lower[r].prefix(3))) { return idx % 12 + 1 }
+            }
+            return nil
+        }
+        var out: [Date] = []
+        for match in re.matches(in: lower, range: NSRange(lower.startIndex..., in: lower)) {
+            guard let a = Range(match.range(at: 2), in: lower), let b = Range(match.range(at: 6), in: lower),
+                  let d1 = Int(lower[a]), let d2 = Int(lower[b]), (1...31).contains(d1), (1...31).contains(d2) else { continue }
+            // Gruppen: 1 Monat vor Tag 1, 2 Tag 1, 3/4 Monat nach Tag 1, 5 Monat vor Tag 2, 6 Tag 2, 7/8 Monat nach Tag 2
+            let m2 = month(match, number: 7, name: [8, 5])
+            let m1 = month(match, number: 3, name: [4, 1]) ?? m2
+            let thisDay = cal.component(.day, from: today), thisMonth = cal.component(.month, from: today)
+            var year = cal.component(.year, from: today)
+            let startMonth = m1 ?? (d1 >= thisDay ? thisMonth : thisMonth % 12 + 1)
+            if startMonth < thisMonth { year += 1 }
+            guard let start = cal.date(from: DateComponents(year: year, month: startMonth, day: d1)) else { continue }
+            let endMonth = m2 ?? (d2 >= d1 ? startMonth : startMonth % 12 + 1)
+            var endYear = year
+            if endMonth < startMonth { endYear += 1 }
+            guard var end = cal.date(from: DateComponents(year: endYear, month: endMonth, day: d2)), end >= start else { continue }
+            if cal.dateComponents([.day], from: start, to: end).day ?? 0 > 31 { end = cal.date(byAdding: .day, value: 31, to: start)! }
+            var d = start
+            while d <= end {
+                let wd = cal.component(.weekday, from: d)
+                if wd != 1, wd != 7, d >= today { out.append(d) }
+                d = cal.date(byAdding: .day, value: 1, to: d)!
+            }
+        }
+        return out
+    }
+
     /// Tagesanfänge, sortiert, höchstens `limit`. Wochenangaben werden zu Mo bis Fr.
     public static func days(in text: String, now: Date = Date(), calendar cal: Calendar = .current, limit: Int = 10) -> [Date] {
         let lower = text.lowercased()
@@ -35,6 +77,10 @@ public enum DateMentions {
             let head = String(lower[..<idx].suffix(16))
             return ["week of", "week of the", "woche vom", "woche des", "woche ab", "woche um den", "kw"].contains { head.contains($0) }
         }
+
+        // Zeiträume: "zwischen dem 16. und dem 22.", "vom 16. bis 22.12.", "between Dec 16 and Dec 22"
+        // -> alle Werktage dazwischen (die Ränder allein reichen für Terminvorschläge nicht)
+        for d in rangeDays(lower, today: today, calendar: cal) { out.insert(d) }
 
         // Englisch (und vieles andere) über den Datumsdetektor von macOS
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) {

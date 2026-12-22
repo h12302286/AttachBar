@@ -56,6 +56,10 @@ final class AppSettings: ObservableObject {
     @Published var assistantUseHistory: Bool { didSet { defaults.set(assistantUseHistory, forKey: "assistantUseHistory") } }
     /// Antwort-Vorschläge bei leerem Chatfeld.
     @Published var assistantReplies: Bool { didSet { defaults.set(assistantReplies, forKey: "assistantReplies") } }
+    /// Beim Tippen einer echten Frage in einen Chat erst auf dem Mac nachsehen, ob die Antwort schon da ist.
+    @Published var questionCheck: Bool { didSet { defaults.set(questionCheck, forKey: "questionCheck") } }
+    /// Ausgemachte Termine in Chats und Mails erkennen und zum Eintragen vorschlagen.
+    @Published var appointmentDetect: Bool { didSet { defaults.set(appointmentDetect, forKey: "appointmentDetect") } }
     /// Write replies to new mails in the background, so a reply in Outlook or Apple Mail starts with a draft at once.
     @Published var prepareReplies: Bool { didSet { defaults.set(prepareReplies, forKey: "prepareReplies") } }
     /// ⌥T übersetzt den markierten Text; Zielsprache "auto" oder ein Sprachcode.
@@ -134,11 +138,12 @@ final class AppSettings: ObservableObject {
             "assistantEnabled": true, "assistantUseFiles": true, "assistantUseCalendar": true,
             "assistantUseMail": true, "assistantUseContacts": true, "assistantUseScreen": true,
             "assistantUseReminders": true, "assistantUseHistory": true,
-            "assistantReplies": true, "prepareReplies": true, "translateEnabled": true, "translateTarget": "auto", "rewriteEnabled": true, "assistantSmart": true, "assistantUseTabs": true,
+            "assistantReplies": true, "questionCheck": true, "appointmentDetect": true, "prepareReplies": true, "translateEnabled": true, "translateTarget": "auto", "rewriteEnabled": true, "assistantSmart": true, "assistantUseTabs": true,
             "assistantUseMemory": true, "assistantInlineGhost": true, "claudeConnector": true, "memoryRetentionDays": 90, "memoryFacts": true,
         ])
         assistantEnabled = defaults.bool(forKey: "assistantEnabled")
-        assistantProvider = defaults.string(forKey: "assistantProvider") ?? "gemini"
+        // Neu installiert: Apple Intelligence, wenn es da ist (kostenlos, ohne Schlüssel), sonst Gemini
+        assistantProvider = defaults.string(forKey: "assistantProvider") ?? (AppleIntelligence.isAvailable ? "apple" : "gemini")
         let storedModel = defaults.string(forKey: "geminiModel")
         let oldDefaults: Set<String?> = [nil, "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
         geminiModel = oldDefaults.contains(storedModel) ? GeminiClient.defaultModel : storedModel!
@@ -150,6 +155,8 @@ final class AppSettings: ObservableObject {
         assistantUseReminders = defaults.bool(forKey: "assistantUseReminders")
         assistantUseHistory = defaults.bool(forKey: "assistantUseHistory")
         assistantReplies = defaults.bool(forKey: "assistantReplies")
+        questionCheck = defaults.bool(forKey: "questionCheck")
+        appointmentDetect = defaults.bool(forKey: "appointmentDetect")
         prepareReplies = defaults.bool(forKey: "prepareReplies")
         translateEnabled = defaults.bool(forKey: "translateEnabled")
         translateTarget = defaults.string(forKey: "translateTarget") ?? "auto"

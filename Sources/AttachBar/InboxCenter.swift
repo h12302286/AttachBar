@@ -42,6 +42,9 @@ final class InboxController: ObservableObject {
     private var done: Set<String> = DemoData.isOn ? [] : Set(UserDefaults.standard.stringArray(forKey: "inboxDone") ?? [])
 
     private(set) lazy var compose = ComposeModel(assistant: assistant, inbox: self)
+    /// Erkannte Termine (Vorschläge zum Eintragen); gesetzt vom AppDelegate.
+    lazy var appointments = AppointmentController(assistant: assistant)
+    var calendarName: String { assistant.calendar.defaultCalendarName }
 
     init(assistant: AssistantController) { self.assistant = assistant }
 
@@ -157,7 +160,7 @@ final class InboxController: ObservableObject {
 
     /// Antwort für die Mail, auf die gerade in Outlook oder Apple Mail geantwortet wird: vorbereitet, sonst jetzt
     /// geschrieben (wartet bis zu 12 s). nil, wenn die Mail nicht eindeutig zu finden ist.
-    func preparedReply(before: String, after: String) async -> String? {
+    func preparedReply(before: String, after: String) async -> [InboxPrompt.Suggestion]? {
         if allConversations.isEmpty || Date().timeIntervalSince(loadedAt) > 120 { await reload() }
         let header = MailMatch.header(after)
         guard let c = MailMatch.best(in: allConversations, header: header, original: MailPrompt.original(after)),
@@ -167,7 +170,9 @@ final class InboxController: ObservableObject {
         let key = Self.key(c)
         if suggestions[key] == nil { generate(c) }
         for _ in 0..<48 {
-            if let s = suggestions[key]?.first { return MailMatch.adapt(s.text, before: before) }
+            if let list = suggestions[key], !list.isEmpty {
+                return list.map { InboxPrompt.Suggestion(label: $0.label, text: MailMatch.adapt($0.text, before: before)) }
+            }
             if !loading.contains(key) { return nil }
             try? await Task.sleep(for: .milliseconds(250))
         }
@@ -323,10 +328,16 @@ final class InboxController: ObservableObject {
         let memory = assistant.longMemory.recall(for: String(question.suffix(400)), app: c.channel.label).text
         let me = NSFullUserName()
         Task {
+            // Bilder im Chat: lokal beschreiben und, wo das Modell Bilder versteht, mitschicken
+            let prepared = await ChatImageLoader.prepare(c)
+            let c = prepared.conversation
+            let images = prepared.images
             let user = InboxPrompt.user(c, tone: tone, myName: me, agenda: agenda, availability: availability, memory: memory)
             var raw: String?
             do {
-                raw = try await llm.complete(system: InboxPrompt.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
+                raw = try await LLMInput.$images.withValue(images) {
+                    try await llm.complete(system: InboxPrompt.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
+                }
             } catch {
                 self.lastError = error.localizedDescription
                 NSLog("AttachBar replies failed: %@", "\(error)")
@@ -336,8 +347,10 @@ final class InboxController: ObservableObject {
             if let lang = InboxPrompt.replyLanguage(c), !parsed.isEmpty {
                 var ok = InboxPrompt.inLanguage(parsed, lang)
                 if ok.isEmpty {
-                    let again = try? await llm.complete(system: InboxPrompt.system, user: user + "\n" + InboxPrompt.languageRetry(lang),
-                                                        schema: InboxPrompt.schema, maxTokens: 1500)
+                    let again = try? await LLMInput.$images.withValue(images) {
+                        try await llm.complete(system: InboxPrompt.system, user: user + "\n" + InboxPrompt.languageRetry(lang),
+                                               schema: InboxPrompt.schema, maxTokens: 1500)
+                    }
                     ok = InboxPrompt.inLanguage(again.map { InboxPrompt.finish($0, conversation: c, tone: tone, myName: me) } ?? [], lang)
                 }
                 if !ok.isEmpty { parsed = ok }
@@ -361,6 +374,20 @@ final class InboxController: ObservableObject {
             self.suggestions[key] = parsed
             if self.selectedID == c.id, self.draft.isEmpty { self.draft = parsed[0].text }
         }
+    }
+
+    /// Drei Antwortvorschläge für eine Unterhaltung, wartet bis sie fertig sind (für die WhatsApp-Assistentin).
+    func drafts(for c: Conversation, timeout: TimeInterval = 60) async -> [InboxPrompt.Suggestion]? {
+        let key = Self.key(c)
+        if let s = suggestions[key] { return s }
+        generate(c, force: true)
+        let until = Date().addingTimeInterval(timeout)
+        while Date() < until {
+            if let s = suggestions[key] { return s }
+            if !loading.contains(key) { return nil }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        return nil
     }
 
     func use(_ index: Int) {
@@ -468,7 +495,7 @@ final class InboxWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
+            let w = EscClosingWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
                              styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.title = "Message Center"
@@ -510,11 +537,14 @@ struct SidebarMaterial: NSViewRepresentable {
 struct InboxView: View {
     @ObservedObject var model: InboxController
     @ObservedObject var compose: ComposeModel
+    @ObservedObject var appointments: AppointmentController
     @State private var filter: Channel?
+    @State private var showAppointments = true
 
     init(model: InboxController) {
         self.model = model
         self.compose = model.compose
+        self.appointments = model.appointments
     }
 
     private var shown: [Conversation] {
@@ -570,6 +600,7 @@ struct InboxView: View {
             filters.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
 
             ScrollView {
+                if !appointments.pending.isEmpty { appointmentSection.padding(.horizontal, 10).padding(.bottom, 8) }
                 LazyVStack(spacing: 2) {
                     ForEach(shown) { c in
                         row(c)
@@ -581,6 +612,36 @@ struct InboxView: View {
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 12)
+            }
+        }
+    }
+
+    private var appointmentSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy(duration: 0.2)) { showAppointments.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.plus").foregroundStyle(Color.accentColor)
+                    Text("Appointments to add").font(.system(size: 12, weight: .semibold))
+                    Text("\(appointments.pending.count)").font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.18))).foregroundStyle(Color.accentColor)
+                    Spacer()
+                    Image(systemName: showAppointments ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 4)
+            if showAppointments {
+                ForEach(appointments.pending) { a in
+                    AppointmentCard(item: a, calendarName: model.calendarName,
+                                    add: { withAnimation { _ = appointments.add(a) } },
+                                    dismiss: { withAnimation { appointments.dismiss(a) } })
+                }
+                if let e = appointments.lastError {
+                    Label(e, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange)
+                }
             }
         }
     }
@@ -972,17 +1033,45 @@ struct Bubble: View {
                 if showSender, !message.isFromMe, !message.sender.isEmpty {
                     Text(message.sender).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 }
-                Text(message.text)
-                    .font(.system(size: 13.5))
-                    .textSelection(.enabled).lineLimit(40)
-                    .foregroundStyle(message.isFromMe ? Color.white : Color.primary)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(message.isFromMe ? Color.accentColor : Color.primary.opacity(0.08)))
+                if let path = message.imagePath { ChatThumbnail(path: path) }
+                if message.imagePath == nil || !ChatImages.isPlaceholder(message.text) {
+                    Text(message.text)
+                        .font(.system(size: 13.5))
+                        .textSelection(.enabled).lineLimit(40)
+                        .foregroundStyle(message.isFromMe ? Color.white : Color.primary)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(message.isFromMe ? Color.accentColor : Color.primary.opacity(0.08)))
+                }
                 Text(message.date.formatted(date: .omitted, time: .shortened))
                     .font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
             if !message.isFromMe { Spacer(minLength: 80) }
+        }
+    }
+}
+
+/// Bild aus dem Chat als kleines Vorschaubild; Klick öffnet es in Vorschau.
+struct ChatThumbnail: View {
+    let path: String
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.06)).frame(width: 160, height: 120)
+            }
+        }
+        .frame(maxWidth: 220, maxHeight: 220)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+        .help("Open image")
+        .task(id: path) {
+            let url = URL(fileURLWithPath: path)
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            image = await Thumbnails.load(url, modified: modified, side: 220)
         }
     }
 }

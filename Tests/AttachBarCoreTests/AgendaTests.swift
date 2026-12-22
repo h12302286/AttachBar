@@ -213,6 +213,11 @@ struct AvailabilityTests {
         #expect(MailPrompt.isReplyStart(before: "Dear Anna,\n", after: after))
         #expect(!MailPrompt.isReplyStart(before: "Dear Anna,\nThanks for", after: after))
         #expect(!MailPrompt.original(after).contains("From:"))
+        // Neue Mail: der eigene Text unter dem Cursor ist keine Mail, auf die man antwortet
+        let own = "mittlerweile konnte ich mein erstes Interview durchführen und habe vier weitere Termine vereinbart.\n\nVielen Dank und liebe Grüße\nAlex Berger"
+        #expect(!MailPrompt.isReplyStart(before: "Liebe Frau Keller,\n", after: own))
+        // Antwort mit Signatur zwischen Cursor und Zitat
+        #expect(MailPrompt.isReplyStart(before: "Dear Anna,\n", after: "\n\nBest\nAlex\n\n" + after))
     }
 }
 
@@ -265,5 +270,18 @@ struct PickMoreTests {
         #expect(CompletionPrompt.isGrounded(" Seed-Runde abgeschlossen", text: "Das Startup hat gerade eine", agenda: ""))
         #expect(CompletionPrompt.isGrounded(" 1945", text: "Der Krieg ging bis", agenda: ""))
         #expect(CompletionPrompt.isGrounded(" $40M Series B", text: "Fluxion hat gerade", agenda: "", extra: "raises $40M Series B"))
+    }
+}
+
+@Suite struct SignOffTests {
+    @Test func germanMailGetsGermanSignOff() {
+        let t = "vielen Dank für die schnelle Rückmeldung. Dann werde ich das genau so handhaben.\n\nBest,\nAlex Berger"
+        #expect(MailPrompt.fixSignOff(t, before: "Liebe Frau Keller,\n").hasSuffix("Liebe Grüße,\nAlex Berger"))
+        #expect(MailPrompt.fixSignOff(t, before: "Sehr geehrte Frau Keller,\n").hasSuffix("Beste Grüße,\nAlex Berger"))
+    }
+    @Test func englishMailKeepsBest() {
+        let t = "thanks for the intro, happy to jump on a call this week.\n\nBest,\nAlex"
+        #expect(MailPrompt.fixSignOff(t, before: "Hi Anna,\n") == t)
+        #expect(MailPrompt.fixSignOff("thanks for the intro, I will send the deck.\n\nLiebe Grüße\nAlex", before: "Hi Anna,\n").hasSuffix("Best,\nAlex"))
     }
 }

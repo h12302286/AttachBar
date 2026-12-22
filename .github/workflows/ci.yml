@@ -6,7 +6,8 @@ on:
 
 jobs:
   test:
-    runs-on: macos-15
+    # macOS 26 SDK: needed for Apple Intelligence (FoundationModels); the app still runs on macOS 14+
+    runs-on: macos-26
     env:
       # Calendar tests use fixed local times
       TZ: Europe/Berlin

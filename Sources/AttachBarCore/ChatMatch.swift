@@ -15,7 +15,11 @@ public enum ChatMatch {
         let title = window.lowercased()
         let header = String(screen.prefix(400)).lowercased()
         func textHit(_ c: Conversation) -> Bool {
-            guard let last = c.messages.last(where: { !$0.isFromMe }) else { return false }
+            // Newest incoming message; a photo or sticker without caption has no text on screen to compare,
+            // so the newest incoming message with text before it counts instead
+            guard let last = c.messages.last(where: { !$0.isFromMe && !ChatImages.isPlaceholder($0.text) }) else { return false }
+            if let newest = c.messages.last(where: { !$0.isFromMe }), newest.id != last.id,
+               !ChatImages.isPlaceholder(newest.text) { return false }
             let t = squash(last.text)
             // Very short messages ("ok", "👍") are on many screens: need at least a few letters
             guard t.count >= 6 else { return false }
@@ -34,6 +38,15 @@ public enum ChatMatch {
         }
         // Text not in the database yet: only a window titled exactly like the chat (Messages does that)
         let exact = chats.filter { !title.isEmpty && $0.name.lowercased() == title }
-        return exact.count == 1 ? exact[0] : nil
+        if exact.count == 1 { return exact[0] }
+        // Only a photo or sticker was sent (nothing to compare): the chat whose newest message is that picture
+        // and whose name is on screen ("Photo, 11:08, Received from Anna")
+        let lower = screen.lowercased()
+        let pictures = chats.filter { c in
+            guard let newest = c.messages.last, !newest.isFromMe, newest.imagePath != nil || ChatImages.isPlaceholder(newest.text),
+                  c.name.count >= 2 else { return false }
+            return lower.contains(c.name.lowercased())
+        }
+        return pictures.count == 1 ? pictures[0] : nil
     }
 }

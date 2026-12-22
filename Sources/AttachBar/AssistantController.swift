@@ -14,7 +14,7 @@ import CryptoKit
 /// wenige Kontextzeilen. Passwortfelder und ausgeschlossene Apps werden nie gelesen.
 @MainActor
 final class AssistantController {
-    private let settings = AppSettings.shared
+    let settings = AppSettings.shared
     private let focus = FocusMonitor()
     let calendar = CalendarSource()
     let contacts = ContactsSource()
@@ -27,6 +27,13 @@ final class AssistantController {
     let activity = ActivityWatcher()
     /// Langzeitgedächtnis (lokal, verschlüsselt) und welche Einträge in welche Anfrage flossen (für das Lernen).
     let longMemory = MemoryController()
+    let questionUI = QuestionCardController()
+    private var questionChecked = ""
+    /// Warum der letzte Frage-Check nichts lieferte (nur für --question-debug, ohne Inhalte).
+    var questionDebug = ""
+    private var questionTask: Task<Void, Never>?
+    /// Chats und Mails der Nachrichten-Zentrale (für den Frage-Check).
+    var inboxConversations: (() -> [Conversation])?
     private var recallIDs: [String: [UUID]] = [:]
     /// Letzter Feldinhalt, um abgeschickte Nachrichten zu erkennen (Feld gefüllt, dann leer).
     private var lastField: (pid: pid_t, window: String, app: String, text: String)?
@@ -52,6 +59,9 @@ final class AssistantController {
     /// Nach ⇥: die nächste Antwortkarte in diesem Fenster trotz Sperre zeigen (Fenster-Schlüssel, gültig bis).
     private var forceReply: (key: String, until: Date)?
     private var optionsChat = ""
+    /// Mail: Auswahl gilt, solange vor dem Cursor genau dieser Text steht (die Anrede).
+    private var optionsMailBase: String?
+    private var mailOptions: [String: [InboxPrompt.Suggestion]] = [:]
     private var optionsName = ""
     private var shownReplySignature: String?
     /// Drei Antworten zur Auswahl (WhatsApp, Nachrichten), aus der Nachrichten-Zentrale im Ton mit dieser Person.
@@ -66,7 +76,7 @@ final class AssistantController {
 
     /// Vorbereitete Antwort aus der Nachrichten-Zentrale für die Mail, auf die gerade geantwortet wird
     /// (gleiche Mail, im eigenen Ton mit dieser Person). nil: nicht gefunden, dann schreibt der Assistent selbst.
-    var preparedReply: ((_ before: String, _ after: String) async -> String?)?
+    var preparedReply: ((_ before: String, _ after: String) async -> [InboxPrompt.Suggestion]?)?
 
     /// true, solange ein anderes AttachBar-Fenster offen ist (dann hält sich der Assistent zurück).
     var isBlocked: () -> Bool = { false }
@@ -96,6 +106,17 @@ final class AssistantController {
     init() {
         keys.allowed = Self.normalKeys
         keys.handler = { [weak self] key in self?.handle(key) }
+        // Maus auf der Karte: Klick wählt aus, Doppelklick setzt ein
+        optionsUI.model.onSelect = { [weak self] i in
+            guard let self, let o = self.options, o.items.indices.contains(i) else { return }
+            self.options?.selected = i
+            self.optionsUI.select(i)
+        }
+        optionsUI.model.onPick = { [weak self] i in
+            guard let self, let o = self.options, o.items.indices.contains(i) else { return }
+            self.options?.selected = i
+            self.insertOption()
+        }
     }
 
     // MARK: Rechte und Anbieter
@@ -129,12 +150,17 @@ final class AssistantController {
         }
         let text = ctx.textBeforeCaret
         noteSent(ctx)
+        trackQuestionCard(ctx, text: text)
         if let r = reopen, r.key != "\(ctx.pid)|\(ctx.windowTitle)" || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             clearReopen()
         }
 
         if let o = options {
-            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, ctx.pid == o.ctx.pid {
+            if optionsMailBase != nil, ctx.pid == o.ctx.pid, text == optionsMailBase {
+                optionsUI.layout(field: ctx.fieldFrame, caret: ctx.caretRect)
+                return
+            }
+            if optionsMailBase == nil, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, ctx.pid == o.ctx.pid {
                 optionsUI.layout(field: ctx.fieldFrame, caret: ctx.caretRect)
                 checkOptionsStillCurrent(o)
                 return
@@ -169,6 +195,12 @@ final class AssistantController {
             return
         }
         if linkField(ctx) { return }
+        maybeCheckQuestion(ctx, text: text)
+        // Eine Frage in einem Chat: Die Antwort kommt in der Karte, nicht als grauer Text hinter der Frage
+        if settings.questionCheck, isChat(ctx), QuestionCheck.question(in: text) != nil {
+            if shown != nil, options == nil { hide() }
+            return
+        }
         if isMail(ctx), MailPrompt.isReplyStart(before: text, after: ctx.textAfterCaret) {
             maybeDraft(ctx)
             return
@@ -180,6 +212,8 @@ final class AssistantController {
         }
         guard Date().timeIntervalSince(lastChange) >= pause, text != lastRequested,
               ctx.caretAtEnd || ctx.lineEndsAtCaret, worthCompleting(text),
+              // Titel, Betreff, Ort, Suche und andere einzeilige Felder: keine Vorschläge (Chats ausgenommen)
+              !CompletionField.skip(role: ctx.fieldRole, label: ctx.fieldLabel, isChat: isChat(ctx)),
               // Terminals, code and code editors (outside plain prose): stay quiet
               !CodeContext.shouldSkip(text: text, bundleID: ctx.bundleID, app: ctx.appName) else { return }
         lastRequested = text
@@ -229,6 +263,114 @@ final class AssistantController {
             activity.recordWrote(app: last.app, title: last.window, text: last.text)
         }
         lastField = (ctx.pid, ctx.windowTitle, ctx.appName, now)
+    }
+
+    // MARK: Frage-Check (eine echte Frage im Chat: steht die Antwort schon auf dem Mac?)
+
+    private func trackQuestionCard(_ ctx: AnyFieldContext, text: String) {
+        guard questionUI.isVisible, let q = questionUI.question else { return }
+        if ctx.pid != questionUI.pid { questionTask?.cancel(); questionUI.hide(); return }
+        guard !text.contains(q) else { return }
+        // Frage gelöscht oder abgeschickt: Suche abbrechen. Eine gefundene Antwort bleibt im leeren Feld stehen
+        // (zum Kopieren), verschwindet aber, sobald man etwas anderes tippt.
+        questionTask?.cancel()
+        if !questionUI.hasAnswer || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { questionUI.hide() }
+    }
+
+    private func maybeCheckQuestion(_ ctx: AnyFieldContext, text: String) {
+        guard settings.questionCheck, isChat(ctx), fatalError == nil, Date().timeIntervalSince(lastChange) >= 0.9,
+              let q = QuestionCheck.question(in: text),
+              q.trimmingCharacters(in: CharacterSet(charactersIn: "? ")) != questionChecked.trimmingCharacters(in: CharacterSet(charactersIn: "? ")),
+              let llm = makeSmartLLM() ?? makeLLM() else { return }
+        questionChecked = q
+        let useFiles = settings.assistantUseFiles || settings.assistantUseMail
+        var steps: [QuestionCardModel.Step] = []
+        if settings.assistantUseCalendar, QuestionSearch.asksWhen(q) {
+            steps.append(.init(id: "calendar", label: "Calendar", symbol: "calendar"))
+        }
+        steps += [
+            .init(id: "chats", label: "Chats and mails", symbol: "bubble.left.and.bubble.right"),
+            .init(id: "links", label: "Saved links and memory", symbol: "link"),
+        ]
+        if useFiles { steps.append(.init(id: "files", label: "Files", symbol: "doc.text.magnifyingglass")) }
+        steps.append(.init(id: "think", label: "Does it answer the question?", symbol: "sparkles"))
+        questionUI.showSearching(question: q, steps: steps, pid: ctx.pid, field: ctx.fieldFrame, caret: ctx.caretRect)
+        questionTask?.cancel()
+        questionTask = Task { [weak self] in
+            guard let self else { return }
+            let screen = await Task.detached(priority: .userInitiated) { ScreenContext.read(pid: ctx.pid, limit: 1500, markOwn: true) }.value
+            let answer = await self.answerQuestion(q, screen: String(screen.suffix(600)), app: ctx.appName, llm: llm) { [weak self] id, n in
+                self?.questionUI.step(id, found: n)
+            }
+            guard !Task.isCancelled, self.questionUI.question == q else { return }
+            if let answer {
+                self.questionUI.showAnswer(answer, field: ctx.fieldFrame, caret: ctx.caretRect)
+            } else {
+                self.questionUI.showNothing(field: ctx.fieldFrame, caret: ctx.caretRect)
+            }
+        }
+    }
+
+    /// Sucht in Chats, Mails, gemerkten Links, Gedächtnis und Dateien und lässt das Modell prüfen, ob eine Stelle
+    /// die Frage wirklich beantwortet. `progress(step, gefunden)` meldet jeden fertigen Schritt.
+    func answerQuestion(_ q: String, screen: String, app: String, llm: AssistantLLM,
+                        progress: @escaping (String, Int) -> Void) async -> QuestionCardModel.Answer? {
+        let rules = settings.rules
+        let files = settings.assistantUseFiles, mail = settings.assistantUseMail
+        var (terms, wantsLink) = QuestionSearch.terms(q, rules: rules)
+        // "Kannst du mir den Link schicken?": worum es geht, steht im Chat davor
+        if terms.isEmpty { terms = Array(AssistantText.terms(String(screen.suffix(300)), rules: rules, max: 4)) }
+
+        // Dateien dauern am längsten: gleich parallel starten
+        let exclude = rules.spotlight.excludePathContains
+        let docTask: Task<[AssistantSnippet], Never>? = (files || mail) && !terms.isEmpty
+            ? Task.detached(priority: .userInitiated) { [terms] in
+                DocumentSource.search(terms: terms, files: files, mail: mail, exclude: exclude, deadline: 1.5) }
+            : nil
+
+        // Kalender: "Wann ist unser nächstes Roadmap-Meeting?"
+        var events: [AssistantSnippet] = []
+        if settings.assistantUseCalendar, QuestionSearch.asksWhen(q) {
+            let calendar = self.calendar
+            let now = Date()
+            let all = await Task.detached(priority: .userInitiated) {
+                calendar.meetings(from: now.addingTimeInterval(-21 * 86400), to: now.addingTimeInterval(60 * 86400))
+            }.value
+            events = QuestionSearch.events(all, terms: terms, now: now)
+            progress("calendar", events.count)
+        }
+
+        let convs = inboxConversations?() ?? []
+        let chats = await Task.detached(priority: .userInitiated) { [terms] in
+            QuestionSearch.messages(convs, terms: terms, wantsLink: wantsLink)
+        }.value
+        progress("chats", chats.count)
+
+        let remembered = longMemory.store.items.filter { $0.kind == .link && !$0.url.isEmpty }
+            .map { LinkSuggest.Candidate(url: $0.url, title: $0.text, last: $0.lastSeen) }
+        let links = QuestionSearch.links(OwnLinks.all + UsedLinks.all + remembered, terms: terms)
+        let recall = longMemory.recall(for: q + " " + terms.joined(separator: " "), app: app)
+        progress("links", links.count + recall.ids.count)
+
+        var docs: [AssistantSnippet] = []
+        if let docTask {
+            docs = await docTask.value
+            progress("files", docs.count)
+        }
+
+        let snippets = events + chats + links + docs
+        guard !snippets.isEmpty || !recall.text.isEmpty, !Task.isCancelled else { progress("think", 0); return nil }
+        let user = QuestionPrompt.user(question: q, chat: "", snippets: snippets, memory: recall.text, screen: screen)
+        guard let raw = try? await llm.complete(system: QuestionPrompt.system, user: user, schema: QuestionPrompt.schema, maxTokens: 300)
+        else { questionDebug = "model failed"; progress("think", 0); return nil }
+        guard let a = QuestionPrompt.parse(raw) else { questionDebug = "model: not answerable (\(raw.count) chars)"; progress("think", 0); return nil }
+        let evidence = snippets.map { $0.title + " " + $0.text }.joined(separator: "\n") + "\n" + recall.text
+        guard QuestionPrompt.isGrounded(a.answer, evidence: evidence) else { questionDebug = "link not grounded"; progress("think", 0); return nil }
+        progress("think", 1)
+        let snip = a.sourceID.flatMap { id in snippets.first { $0.id == id } }
+        let open = QuestionPrompt.link(in: a.answer) ?? snip?.fileURL ?? snip.flatMap { QuestionPrompt.link(in: $0.text) }
+        let source = snip.map { "\($0.kindDisplayName) · \($0.title)" } ?? (a.sourceID == "mem" ? "Memory" : "")
+        return .init(text: a.answer, note: a.note, source: source, open: open)
     }
 
     // MARK: Antwort-Vorschläge (Feld leer, letzte Nachricht kam von jemand anderem)
@@ -361,8 +503,9 @@ final class AssistantController {
         let key = "\(ctx.pid)|\(before)|\(original.prefix(300))"
         guard key != draftKey else { return }
         draftKey = key
-        if let cached = drafts[key] {
-            if !cached.isEmpty { show(cached, ctx: ctx, label: "Draft") }
+        let name = Self.mailSender(ctx.textAfterCaret)
+        if let cached = mailOptions[key] {
+            if !cached.isEmpty { showMailOptions(cached, name: name, base: before, key: key, ctx: ctx) }
             return
         }
         guard let llm = makeSmartLLM() ?? makeLLM() else { return }
@@ -370,27 +513,32 @@ final class AssistantController {
         let calendar = self.calendar
         let memory = activity.isOn ? activity.memory : RecentActivity()
         let started = Date()
-        state.status = "Drafting with \(llm.name)…"
+        state.status = "Writing replies with \(llm.name)…"
         inflight?.cancel()
         let prepared = preparedReply
         let after = ctx.textAfterCaret
+        // Auswahl gleich zeigen (lädt), Antworten kommen hinein
+        showMailOptions([], name: name, base: before, key: key, ctx: ctx)
         inflight = Task {
             // Schon vorbereitet (oder gleich fertig) für genau diese Mail: im Ton mit dieser Person
-            if let prepared, let text = await prepared(before, after), !Task.isCancelled {
-                drafts[key] = text
-                state.status = "Reply ready in \(Self.ms(started)) (prepared in your tone)"
-                if lastText == before, shown == nil { show(text, ctx: ctx, label: "Draft") }
+            if let prepared, let raw = await prepared(before, after), !raw.isEmpty, !Task.isCancelled {
+                let items = raw.map { InboxPrompt.Suggestion(label: $0.label, text: MailPrompt.fixSignOff($0.text, before: before)) }
+                mailOptions[key] = items
+                state.status = "\(items.count) replies in \(Self.ms(started)) (prepared in your tone)"
+                fillMailOptions(items, key: key, name: name, base: before, ctx: ctx)
                 return
             }
             guard !Task.isCancelled else { return }
             let days = DateMentions.days(in: String(original.prefix(2500)))
-            let timeWords = ["time", "when", "available", "meet", "call", "coffee", "zeit", "wann", "termin", "treffen", "telefon"]
+            let timeWords = ["time", "when", "available", "meet", "call", "coffee", "zeit", "wann", "termin", "treffen", "telefon",
+                             "passt es", "sprechen", "interview", "gespräch"]
             let lower = original.lowercased()
             let asksTime = timeWords.contains { lower.contains($0) }
             let useDays = days.isEmpty && asksTime ? DateMentions.workdays(from: Date(), count: 5) : days
             let (avail, agenda, events): (String, String, [AgendaEvent]) = useCal
                 ? await Task.detached(priority: .userInitiated) {
-                    (calendar.availability(days: useDays), days.isEmpty && asksTime ? calendar.agenda() : "", calendar.agendaEvents())
+                    (calendar.availability(days: useDays, question: String(original.prefix(1500))),
+                     days.isEmpty && asksTime ? calendar.agenda() : "", calendar.agendaEvents())
                 }.value : ("", "", [])
             let recent = memory.promptText(for: String(original.prefix(400)), app: ctx.appName, window: ctx.windowTitle)
             let recall = longMemory.recall(for: String(original.prefix(400)), app: ctx.appName)
@@ -398,29 +546,75 @@ final class AssistantController {
             let user = MailPrompt.user(app: ctx.appName, window: ctx.windowTitle, before: before, original: original,
                                        availability: avail, agenda: agenda, recent: recent, memory: recall.text, name: NSFullUserName())
             do {
-                let raw = try await llm.complete(system: MailPrompt.system, user: user, schema: LLMSchemas.completion, maxTokens: 600)
+                let raw = try await llm.complete(system: MailPrompt.optionsSystem, user: user, schema: InboxPrompt.schema, maxTokens: 1800)
                 guard !Task.isCancelled else { return }
                 let year = String(Calendar.current.component(.year, from: Date()))
-                var draft = MailPrompt.parse(raw, before: before) ?? ""
-                if !draft.isEmpty, !ReplyPrompt.isGrounded(draft, known: [original, avail, agenda, recent, recall.text, before, year].joined(separator: " "), freeTimes: !avail.isEmpty || !agenda.isEmpty) {
-                    state.status = "Draft discarded (made-up number)"
-                    draft = ""
+                let known = [original, avail, agenda, recent, recall.text, before, year].joined(separator: " ")
+                let items = MailPrompt.parseOptions(raw, before: before).filter { o in
+                    ReplyPrompt.isGrounded(o.text, known: known, freeTimes: !avail.isEmpty || !agenda.isEmpty)
+                        && !Agenda.conflicts(o.text, context: original, events: events)
                 }
-                if !draft.isEmpty, Agenda.conflicts(draft, context: original, events: events) {
-                    state.status = "Draft discarded (time already booked in calendar)"
-                    draft = ""
+                mailOptions[key] = items
+                if mailOptions.count > 30 { mailOptions.removeAll() }
+                guard !items.isEmpty else {
+                    state.status = "No usable replies (made-up details or booked times were removed)"
+                    if optionsMailBase == before { hide() }
+                    return
                 }
-                drafts[key] = draft
-                if drafts.count > 30 { drafts.removeAll() }
-                guard !draft.isEmpty else { return }
-                state.status = "Draft in \(Self.ms(started))"
-                guard lastText == before, shown == nil else { return }
-                show(draft, ctx: ctx, label: "Draft")
+                state.status = "\(items.count) replies in \(Self.ms(started))" + (avail.isEmpty ? "" : " (free times from your calendar)")
+                fillMailOptions(items, key: key, name: name, base: before, ctx: ctx)
             } catch {
+                if optionsMailBase == before { hide() }
                 if (error as? URLError)?.code == .cancelled || Task.isCancelled { return }
                 if (error as? LLMError)?.isFatal == true { fatalError = error.localizedDescription }
                 state.status = "Error: \(error.localizedDescription)"
             }
+        }
+    }
+
+    /// Absender der zitierten Mail ("From: Julia Winter <…>" -> "Julia Winter").
+    static func mailSender(_ after: String) -> String {
+        for raw in after.split(separator: "\n").prefix(80) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[..<colon].lowercased()
+            guard ["from", "von", "de"].contains(key) else { continue }
+            var v = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if let lt = v.firstIndex(of: "<") { v = String(v[..<lt]).trimmingCharacters(in: .whitespaces) }
+            v = v.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            // Outlook schreibt "Keller, Petra": als "Petra Keller" anzeigen
+            let parts = v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty { v = parts[1] + " " + parts[0] }
+            if !v.isEmpty, !v.contains("@") { return v }
+        }
+        return ""
+    }
+
+    /// Mail: Auswahl mit drei Antworten unter der Anrede zeigen (leer = lädt).
+    private func showMailOptions(_ items: [InboxPrompt.Suggestion], name: String, base: String, key: String, ctx: AnyFieldContext) {
+        guard shown == nil, options == nil, !replyDismissed.contains(key),
+              let now = focus.readAny(excluded: settings.assistantExcludedSet),
+              now.pid == ctx.pid, now.textBeforeCaret == base else { return }
+        options = (items, 0, now, key)
+        optionsMailBase = base
+        optionsChat = key
+        optionsName = name
+        if items.isEmpty { optionsUI.showLoading(name: name, field: now.fieldFrame, caret: now.caretRect, mail: true) }
+        else { optionsUI.show(items, name: name, field: now.fieldFrame, caret: now.caretRect, mail: true) }
+        // ↩ setzt den gewählten Entwurf ein, sobald Entwürfe da sind (vorher bleibt ↩ eine neue Zeile).
+        // esc schließt die Karte, dann ist ↩ wieder ganz normal.
+        let base: Set<KeyInterceptor.Key> = [.up, .down, .confirm, .cancel, .pick(0), .pick(1), .pick(2)]
+        keys.allowed = items.isEmpty ? base : base.union([.enter])
+        keys.start()
+    }
+
+    private func fillMailOptions(_ items: [InboxPrompt.Suggestion], key: String, name: String, base: String, ctx: AnyFieldContext) {
+        if let o = options, o.signature == key {
+            options?.items = items
+            optionsUI.fill(items, field: o.ctx.fieldFrame, caret: o.ctx.caretRect)
+            if !items.isEmpty { keys.allowed.insert(.enter) }
+        } else if lastText == base {
+            showMailOptions(items, name: name, base: base, key: key, ctx: ctx)
         }
     }
 
@@ -538,6 +732,48 @@ final class AssistantController {
             show(a.text, ctx: ctx)
             return
         }
+        // "link für sommerfest website:": den Link direkt aus eigenen Links und Mails, ohne Modell
+        if let ask = LinkAsk.parse(text) {
+            requestLink(ask, ctx: ctx)
+            return
+        }
+        requestModel(ctx)
+    }
+
+    /// Link zum Thema aus eigenen, gesetzten und gemerkten Links und aus den Mails (wie oft er dort steht).
+    /// Nichts Passendes: normale Vervollständigung.
+    private func requestLink(_ ask: LinkAsk.Ask, ctx: AnyFieldContext) {
+        let text = ctx.textBeforeCaret
+        let remembered = longMemory.store.items.filter { $0.kind == .link && !$0.url.isEmpty }
+            .map { LinkSuggest.Candidate(url: $0.url, title: $0.text, last: $0.lastSeen) }
+        let local = OwnLinks.all + UsedLinks.all + remembered
+        let useMail = settings.assistantUseMail
+        state.status = "Looking for the link…"
+        inflight?.cancel()
+        inflight = Task {
+            async let mailLinks = useMail ? Task.detached(priority: .userInitiated) { MailIndex.shared.links(topic: ask.topic) }.value : []
+            async let chatLinks = Task.detached(priority: .userInitiated) {
+                ChatLinkCandidates.from(MessageSources.linkMessages(topic: ask.topic))
+            }.value
+            let (mail, chats) = await (mailLinks, chatLinks)
+            guard !Task.isCancelled else { return }
+            guard let s = LinkSuggest.suggest(display: ask.topic.joined(separator: " "), typed: "", account: nil,
+                                              candidates: LinkSuggest.merge(local + mail + chats)) else {
+                requestModel(ctx)
+                return
+            }
+            func uses(_ list: [LinkSuggest.Candidate]) -> Int { list.first { LinkSuggest.bare($0.url) == LinkSuggest.bare(s.url) }?.uses ?? 0 }
+            let completion = (ask.needsSpace ? " " : "") + s.url
+            cache[text] = completion
+            state.status = "Link: \(s.url)"
+            guard lastText == text, shown == nil else { return }
+            show(completion, ctx: ctx, label: LinkAsk.sourceLabel(mails: uses(mail), chats: uses(chats)) ?? s.label)
+        }
+    }
+
+    private func requestModel(_ ctx: AnyFieldContext) {
+        let text = ctx.textBeforeCaret
+        let book = addresses.current.merging(AddressBook.scan(ctx.textAfterCaret + "\n" + text))
         guard let llm = makeLLM() else {
             state.status = "No API key: add one in Settings"
             return
@@ -654,6 +890,11 @@ final class AssistantController {
     }
 
     func makeLLM() -> AssistantLLM? {
+        // Basis für alle: ohne API-Key schreibt Apple Intelligence auf dem Mac (kostenlos, offline)
+        keyed() ?? (settings.assistantProvider == "local" ? nil : AppleIntelligence.make())
+    }
+
+    private func keyed() -> AssistantLLM? {
         switch settings.assistantProvider {
         case "gemini":
             guard let key = settings.googleAPIKey, !key.isEmpty else { return nil }
@@ -711,6 +952,7 @@ final class AssistantController {
     func hide() {
         if options != nil || optionsUI.isVisible {
             options = nil
+            optionsMailBase = nil
             optionsUI.hide()
             keys.stop()
             keys.allowed = Self.normalKeys

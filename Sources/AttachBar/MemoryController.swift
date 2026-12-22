@@ -337,6 +337,8 @@ final class MemoryController: ObservableObject {
             let t = line.trimmingCharacters(in: .whitespaces)
             guard t.hasPrefix("- ") else { return nil }
             let fact = String(t.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            // Das kleine Modell schreibt manchmal das Beispiel aus der Anweisung ab: nie speichern
+            guard !fact.contains("Anna Weber"), !fact.contains("22.12. um 14:30") else { return nil }
             return fact.count >= 8 && fact.split(separator: " ").count <= 30 ? fact : nil
         }
     }

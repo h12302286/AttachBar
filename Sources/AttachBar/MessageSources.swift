@@ -111,6 +111,13 @@ enum MessageSources {
         func date(_ raw: Int64) -> Date {
             Date(timeIntervalSinceReferenceDate: raw > 1_000_000_000_000 ? Double(raw) / 1_000_000_000 : Double(raw))
         }
+        // Erstes Bild der Nachricht (nur wenn die Tabellen so aussehen wie erwartet)
+        let imageColumn = Set(db.tables()).isSuperset(of: ["attachment", "message_attachment_join"])
+            ? """
+              IFNULL((SELECT a.filename FROM message_attachment_join maj JOIN attachment a ON a.ROWID = maj.attachment_id
+                      WHERE maj.message_id = m.ROWID AND a.mime_type LIKE 'image/%' LIMIT 1), '')
+              """
+            : "''"
         let chats = db.rows("""
             SELECT c.ROWID, c.guid, c.chat_identifier, IFNULL(c.display_name,''), c.style
             FROM chat c WHERE c.ROWID IN (
@@ -121,7 +128,8 @@ enum MessageSources {
             let chatRow = int(row[0]), guid = str(row[1]), ident = str(row[2]), display = str(row[3])
             let isGroup = int(row[4]) == 43
             let msgs = db.rows("""
-                SELECT m.guid, m.text, m.attributedBody, m.date, m.is_from_me, IFNULL(h.id,''), m.cache_has_attachments
+                SELECT m.guid, m.text, m.attributedBody, m.date, m.is_from_me, IFNULL(h.id,''), m.cache_has_attachments,
+                       \(imageColumn)
                 FROM message m JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
                 LEFT JOIN handle h ON h.ROWID = m.handle_id
                 WHERE cmj.chat_id = ? AND m.associated_message_type = 0 AND m.item_type = 0
@@ -130,11 +138,13 @@ enum MessageSources {
                     var text = str(r[1])
                     if text.isEmpty, let body = r[2] as? Data { text = attributedText(body) ?? "" }
                     text = text.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    if text.isEmpty { text = int(r[6]) != 0 ? "[Attachment]" : "" }
+                    let image = imagePath(iMessage: str(r[7]))
+                    if text.isEmpty { text = image != nil ? "[Image]" : int(r[6]) != 0 ? "[Attachment]" : "" }
                     guard !text.isEmpty else { return nil }
                     let me = int(r[4]) != 0
                     let sender = me ? "" : names.name(for: str(r[5])) ?? str(r[5])
-                    return InboxMessage(id: str(r[0]), sender: sender, text: text, date: date(int(r[3])), isFromMe: me)
+                    return InboxMessage(id: str(r[0]), sender: sender, text: text, date: date(int(r[3])), isFromMe: me,
+                                        imagePath: image)
                 }
             guard !msgs.isEmpty else { continue }
             let own = db.rows("""
@@ -147,6 +157,60 @@ enum MessageSources {
             let name = !display.isEmpty ? display : names.name(for: ident) ?? ident
             out.append(Conversation(channel: .imessage, chatID: guid, name: name, isGroup: isGroup,
                                     handle: isGroup ? "" : ident, messages: msgs, ownHistory: own))
+        }
+        return out
+    }
+
+    /// Kopien der Chat-Datenbanken für die Link-Suche, je 5 Minuten gültig (Kopieren kostet ~1 s). Nur unter `linkLock`.
+    private static let linkLock = NSLock()
+    nonisolated(unsafe) private static var copies: [URL: (db: DB, at: Date)] = [:]
+    private static func cachedCopy(_ url: URL) -> DB? {
+        if let c = copies[url], Date().timeIntervalSince(c.at) < 300 { return c.db }
+        guard let db = DB(copyOf: url) else { return copies[url]?.db }
+        copies[url] = (db, Date())
+        return db
+    }
+
+    /// Im Hintergrund vorladen, damit die erste Link-Suche schnell ist.
+    static func warmLinkSearch() {
+        DispatchQueue.global(qos: .utility).async {
+            linkLock.lock(); defer { linkLock.unlock() }
+            _ = cachedCopy(whatsAppDB); _ = cachedCopy(iMessageDB)
+        }
+    }
+
+    /// Nachrichten mit Link aus WhatsApp und iMessage (letztes Jahr), in denen eines der Themenwörter vorkommt
+    /// (im Text oder in der Adresse). Für "link für X:" beim Tippen.
+    static func linkMessages(topic: [String], days: Int = 365, limit: Int = 300) -> [(text: String, date: Date)] {
+        let terms = Array(topic.filter { $0.count >= 3 }.prefix(6))
+        guard !terms.isEmpty else { return [] }
+        var out: [(text: String, date: Date)] = []
+        let sinceRef = Date().timeIntervalSinceReferenceDate - Double(days) * 86400
+        linkLock.lock(); defer { linkLock.unlock() }
+        if let db = cachedCopy(whatsAppDB) {
+            let any = terms.map { _ in "ZTEXT LIKE ?" }.joined(separator: " OR ")
+            let rows = db.rows("""
+                SELECT ZTEXT, ZMESSAGEDATE FROM ZWAMESSAGE
+                WHERE ZTEXT LIKE '%http%' AND ZMESSAGEDATE > ? AND (\(any)) ORDER BY ZMESSAGEDATE DESC LIMIT ?
+                """, [sinceRef] + terms.map { "%\($0)%" } + [Int64(limit)])
+            out += rows.map { (str($0[0]), Date(timeIntervalSinceReferenceDate: double($0[1]))) }
+        }
+        if let db = cachedCopy(iMessageDB) {
+            let any = terms.map { _ in "(IFNULL(text,'') LIKE ? OR CAST(attributedBody AS TEXT) LIKE ?)" }.joined(separator: " OR ")
+            var args: [Any] = [Int64(sinceRef * 1_000_000_000)]
+            for t in terms { args += ["%\(t)%", "%\(t)%"] }
+            args.append(Int64(limit))
+            let rows = db.rows("""
+                SELECT text, attributedBody, date FROM message
+                WHERE date > ? AND (IFNULL(text,'') LIKE '%http%' OR CAST(attributedBody AS TEXT) LIKE '%http%') AND (\(any))
+                ORDER BY date DESC LIMIT ?
+                """, args)
+            for r in rows {
+                var text = str(r[0])
+                if text.isEmpty, let body = r[1] as? Data { text = attributedText(body) ?? "" }
+                let raw = int(r[2])
+                out.append((text, Date(timeIntervalSinceReferenceDate: raw > 1_000_000_000_000 ? Double(raw) / 1_000_000_000 : Double(raw))))
+            }
         }
         return out
     }
@@ -177,6 +241,13 @@ enum MessageSources {
             FROM ZWACHATSESSION WHERE ZLASTMESSAGEDATE > ? \(removed)
             """, [since])
         let muted = mutedJIDs(db)
+        let lids = lidPhones()
+        // Bilder: Pfad der Datei (falls heruntergeladen) und des Vorschaubilds
+        let mediaCols = db.columns("ZWAMEDIAITEM")
+        let media: (columns: String, join: String) = db.columns("ZWAMESSAGE").contains("ZMEDIAITEM") && mediaCols.contains("ZMEDIALOCALPATH")
+            ? ("IFNULL(mi.ZMEDIALOCALPATH,''), " + (mediaCols.contains("ZTHUMBNAILLOCALPATH") ? "IFNULL(mi.ZTHUMBNAILLOCALPATH,'')" : "''"),
+               "LEFT JOIN ZWAMEDIAITEM mi ON mi.Z_PK = m.ZMEDIAITEM")
+            : ("'', ''", "")
         var out: [Conversation] = []
         for s in sessions {
             let pk = int(s[0]), jid = str(s[1]), partner = str(s[2])
@@ -184,8 +255,8 @@ enum MessageSources {
             let isGroup = jid.hasSuffix("@g.us") || int(s[3]) == 1
             let msgs = db.rows("""
                 SELECT m.Z_PK, IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE, IFNULL(m.ZISFROMME,0), IFNULL(m.ZMESSAGETYPE,0),
-                       IFNULL(gm.ZCONTACTNAME,''), IFNULL(m.ZFROMJID,'')
-                FROM ZWAMESSAGE m LEFT JOIN ZWAGROUPMEMBER gm ON gm.Z_PK = m.ZGROUPMEMBER
+                       IFNULL(gm.ZCONTACTNAME,''), IFNULL(m.ZFROMJID,''), \(media.columns)
+                FROM ZWAMESSAGE m LEFT JOIN ZWAGROUPMEMBER gm ON gm.Z_PK = m.ZGROUPMEMBER \(media.join)
                 WHERE m.ZCHATSESSION = ? ORDER BY m.ZMESSAGEDATE DESC LIMIT 25
                 """, [pk]).reversed().compactMap { r -> InboxMessage? in
                     var text = str(r[1]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -194,21 +265,108 @@ enum MessageSources {
                     guard !text.isEmpty, type != 6, type != 10 else { return nil }   // 6/10: Systemmeldungen
                     let me = int(r[3]) != 0
                     var sender = me ? "" : str(r[5])
-                    if !me, sender.isEmpty, isGroup { sender = names.name(for: phone(fromJID: str(r[6]))) ?? "" }
+                    if !me, sender.isEmpty, isGroup {
+                        let from = str(r[6])
+                        if let number = from.hasSuffix("@lid") ? lids[from] : phone(fromJID: from) { sender = names.name(for: number) ?? "" }
+                    }
+                    let image = type == 1 || type == 15 ? imagePath(whatsApp: [str(r[7]), str(r[8])]) : nil
                     return InboxMessage(id: "\(int(r[0]))", sender: sender, text: text,
-                                        date: Date(timeIntervalSinceReferenceDate: double(r[2])), isFromMe: me)
+                                        date: Date(timeIntervalSinceReferenceDate: double(r[2])), isFromMe: me,
+                                        imagePath: image)
                 }
             guard !msgs.isEmpty else { continue }
             let own = db.rows("""
                 SELECT ZTEXT FROM ZWAMESSAGE WHERE ZCHATSESSION = ? AND ZISFROMME = 1 AND ZTEXT IS NOT NULL
                 ORDER BY ZMESSAGEDATE DESC LIMIT 150
                 """, [pk]).reversed().map { str($0[0]) }
-            let name = clean(!partner.isEmpty ? partner : names.name(for: phone(fromJID: jid)) ?? phone(fromJID: jid))
+            // Neuere Chats laufen über eine anonyme Kennung (…@lid) statt über die Nummer. Die Nummer steht dann nur
+            // in WhatsApps Kontakten, und nur bei gespeicherten Kontakten. Ohne Nummer gibt es keinen Direkt-Link.
+            let number = jid.hasSuffix("@lid") ? lids[jid] ?? "" : phone(fromJID: jid)
+            let name = clean(!partner.isEmpty ? partner : (number.isEmpty ? nil : names.name(for: number)) ?? (number.isEmpty ? "WhatsApp" : number))
             out.append(Conversation(channel: .whatsapp, chatID: jid, name: name, isGroup: isGroup,
-                                    handle: isGroup ? "" : phone(fromJID: jid), messages: msgs, ownHistory: own,
+                                    handle: isGroup ? "" : number, messages: msgs, ownHistory: own,
                                     muted: int(s[4]) != 0 || muted.contains(jid)))
         }
         return out
+    }
+
+    /// Neueste Nachrichten eines WhatsApp-Chats (für die Assistentin im Chat mit sich selbst), älteste zuerst.
+    static func whatsAppMessages(jid: String, limit: Int = 15) -> [InboxMessage] {
+        guard let db = DB(copyOf: whatsAppDB),
+              let pk = db.rows("SELECT Z_PK FROM ZWACHATSESSION WHERE ZCONTACTJID = ? LIMIT 1", [jid]).first.map({ int($0[0]) })
+        else { return [] }
+        return db.rows("""
+            SELECT Z_PK, IFNULL(ZTEXT,''), ZMESSAGEDATE, IFNULL(ZISFROMME,0) FROM ZWAMESSAGE
+            WHERE ZCHATSESSION = ? AND ZTEXT IS NOT NULL ORDER BY ZMESSAGEDATE DESC LIMIT ?
+            """, [pk, Int64(limit)]).reversed().map { r in
+                InboxMessage(id: "\(int(r[0]))", sender: "", text: str(r[1]),
+                             date: Date(timeIntervalSinceReferenceDate: double(r[2])), isFromMe: int(r[3]) != 0)
+            }
+    }
+
+    /// Chat mit sich selbst finden: Einzelchat, in dem man in den letzten 15 Minuten "attachbar" geschrieben hat und
+    /// in dem noch nie jemand anderes etwas geschrieben hat.
+    static func whatsAppSelfChat() -> (jid: String, name: String, number: String)? {
+        guard let db = DB(copyOf: whatsAppDB) else { return nil }
+        let since = Date().timeIntervalSinceReferenceDate - 15 * 60
+        let rows = db.rows("""
+            SELECT s.Z_PK, IFNULL(s.ZCONTACTJID,''), IFNULL(s.ZPARTNERNAME,'') FROM ZWAMESSAGE m
+            JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
+            WHERE m.ZISFROMME = 1 AND m.ZMESSAGEDATE > ? AND LOWER(TRIM(m.ZTEXT)) IN ('attachbar', 'hey attachbar', 'hi attachbar')
+            ORDER BY m.ZMESSAGEDATE DESC
+            """, [since])
+        for r in rows {
+            let pk = int(r[0]), jid = str(r[1])
+            guard !jid.hasSuffix("@g.us"), !jid.isEmpty else { continue }
+            let incoming = db.rows("SELECT COUNT(*) FROM ZWAMESSAGE WHERE ZCHATSESSION = ? AND IFNULL(ZISFROMME,0) = 0", [pk])
+                .first.map { int($0[0]) } ?? 1
+            guard incoming == 0 else { continue }
+            let number = jid.hasSuffix("@lid") ? lidPhones()[jid] ?? "" : phone(fromJID: jid)
+            return (jid, clean(str(r[2]).isEmpty ? "WhatsApp" : str(r[2])), number)
+        }
+        return nil
+    }
+
+    private nonisolated(unsafe) static var lidCache: (stamp: Date, map: [String: String])?
+    private static let lidLock = NSLock()
+
+    /// Anonyme WhatsApp-Kennung (…@lid) -> Telefonnummer (+49…), aus WhatsApps Kontaktdatenbank.
+    static func lidPhones() -> [String: String] {
+        let url = whatsAppDB.deletingLastPathComponent().appendingPathComponent("ContactsV2.sqlite")
+        let stamp = [url, URL(fileURLWithPath: url.path + "-wal")]
+            .compactMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }.max() ?? .distantPast
+        lidLock.lock(); defer { lidLock.unlock() }
+        if let c = lidCache, c.stamp == stamp { return c.map }
+        var map: [String: String] = [:]
+        if let db = DB(copyOf: url), db.columns("ZWAADDRESSBOOKCONTACT").isSuperset(of: ["ZLID", "ZWHATSAPPID"]) {
+            for r in db.rows("SELECT ZLID, ZWHATSAPPID FROM ZWAADDRESSBOOKCONTACT WHERE ZLID IS NOT NULL AND ZWHATSAPPID IS NOT NULL") {
+                let lid = str(r[0]), wa = str(r[1])
+                guard lid.hasSuffix("@lid"), wa.hasSuffix("@s.whatsapp.net") else { continue }
+                map[lid] = phone(fromJID: wa)
+            }
+        }
+        lidCache = (stamp, map)
+        return map
+    }
+
+    /// iMessage speichert Pfade mit "~" (z. B. ~/Library/Messages/Attachments/…).
+    static func imagePath(iMessage raw: String) -> String? {
+        guard !raw.isEmpty else { return nil }
+        let path = (raw as NSString).expandingTildeInPath
+        return FileManager.default.fileExists(atPath: path) ? path : nil
+    }
+
+    /// WhatsApp speichert Pfade relativ zum Ordner "Message" im Gruppen-Container. Erst das Bild, dann die Vorschau.
+    static func imagePath(whatsApp candidates: [String]) -> String? {
+        let base = whatsAppDB.deletingLastPathComponent()
+        for raw in candidates where !raw.isEmpty {
+            let rel = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
+            for url in [base.appendingPathComponent("Message").appendingPathComponent(rel), base.appendingPathComponent(rel)]
+            where FileManager.default.fileExists(atPath: url.path) {
+                return url.path
+            }
+        }
+        return nil
     }
 
     /// Stummgeschaltete Chats (falls die Tabelle existiert; das Schema ändert sich je nach WhatsApp-Version).
@@ -245,6 +403,72 @@ enum MessageSources {
     }
 
     // MARK: Diagnose (ohne Inhalte)
+
+    static func idDiagnose() -> String {
+        var out: [String] = []
+        let base = whatsAppDB.deletingLastPathComponent()
+        guard let db = DB(copyOf: whatsAppDB) else { return "WhatsApp: no access" }
+        let jids = db.rows("SELECT IFNULL(ZCONTACTJID,'') FROM ZWACHATSESSION").map { str($0[0]) }
+        var suffixes: [String: Int] = [:]
+        for j in jids { suffixes[j.split(separator: "@").last.map(String.init) ?? "-", default: 0] += 1 }
+        out.append("chat ids: " + suffixes.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: " "))
+        for t in db.tables() {
+            let cols = db.columns(t)
+            let hits = cols.filter { $0.uppercased().contains("LID") || $0.uppercased().contains("PHONE") || $0.uppercased().contains("JID") }
+            if !hits.isEmpty { out.append("  ChatStorage.\(t): " + hits.sorted().joined(separator: ",")) }
+        }
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        out.append("files: " + files.filter { $0.hasSuffix(".sqlite") }.sorted().joined(separator: ","))
+        for f in files where f.hasSuffix(".sqlite") && f != "ChatStorage.sqlite" {
+            guard let other = DB(copyOf: base.appendingPathComponent(f)) else { continue }
+            for t in other.tables() {
+                let cols = other.columns(t)
+                let hits = cols.filter { $0.uppercased().contains("LID") || $0.uppercased().contains("PHONE") || $0.uppercased().contains("JID") }
+                if !hits.isEmpty {
+                    let n = int(other.rows("SELECT count(*) FROM \(t)").first?[0])
+                    out.append("  \(f).\(t) (\(n) rows): " + hits.sorted().joined(separator: ","))
+                }
+            }
+        }
+        func shape(_ v: String) -> String {
+            String(v.map { $0.isNumber ? "9" : $0.isLetter ? "a" : $0 }).replacingOccurrences(of: "9999", with: "9")
+                .replacingOccurrences(of: "999", with: "9").replacingOccurrences(of: "99", with: "9")
+        }
+        let lidChats = Set(jids.filter { $0.hasSuffix("@lid") })
+        let lidDigits = Set(lidChats.map { String($0.split(separator: "@")[0]) })
+        if let lidDB = DB(copyOf: base.appendingPathComponent("LID.sqlite")) {
+            out.append("LID.ZWAZACCOUNT: " + lidDB.columns("ZWAZACCOUNT").sorted().joined(separator: ","))
+            for col in lidDB.columns("ZWAZACCOUNT").sorted() {
+                let vals = lidDB.rows("SELECT \(col) FROM ZWAZACCOUNT WHERE \(col) IS NOT NULL LIMIT 3").map { "\($0[0] ?? "")" }
+                out.append("    \(col): " + vals.map(shape).joined(separator: " | "))
+                let all = Set(lidDB.rows("SELECT \(col) FROM ZWAZACCOUNT WHERE \(col) IS NOT NULL").map { "\($0[0] ?? "")" })
+                let hit = lidChats.filter { all.contains($0) }.count + lidDigits.filter { all.contains($0) }.count
+                if hit > 0 { out.append("      matches lid chats: \(hit)") }
+            }
+        }
+        if let cdb = DB(copyOf: base.appendingPathComponent("ContactsV2.sqlite")) {
+            for col in ["ZLID", "ZPHONENUMBER", "ZWHATSAPPID"] where cdb.columns("ZWAADDRESSBOOKCONTACT").contains(col) {
+                let vals = cdb.rows("SELECT \(col) FROM ZWAADDRESSBOOKCONTACT WHERE \(col) IS NOT NULL LIMIT 3").map { "\($0[0] ?? "")" }
+                let all = Set(cdb.rows("SELECT \(col) FROM ZWAADDRESSBOOKCONTACT WHERE \(col) IS NOT NULL").map { "\($0[0] ?? "")" })
+                let hit = lidChats.filter { all.contains($0) }.count + lidDigits.filter { all.contains($0) }.count
+                out.append("  Contacts.\(col): " + vals.map(shape).joined(separator: " | ") + " · lid matches \(hit)")
+            }
+            out.append("  Contacts cols: " + cdb.columns("ZWAADDRESSBOOKCONTACT").sorted().joined(separator: ","))
+        }
+        let lidMap = lidPhones()
+        out.append("lid chats with number: \(lidChats.filter { lidMap[$0] != nil }.count) of \(lidChats.count)")
+        let imRaw = iMessages(days: 60, names: ContactNames()).flatMap(\.messages)
+        out.append("iMessage messages (60 days): \(imRaw.count)")
+        out.append("iMessage [Image]/[Attachment] texts: \(imRaw.filter { $0.text == "[Image]" }.count)/\(imRaw.filter { $0.text == "[Attachment]" }.count)")
+        // Bilder: wie viele Bildnachrichten einen Pfad haben und ob die Datei gefunden wird
+        let names = ContactNames()
+        let convs = whatsApp(days: 60, names: names)
+        let images = convs.flatMap(\.messages).filter { $0.text == "[Image]" || $0.text == "[Sticker]" || $0.imagePath != nil }
+        out.append("recent image messages: \(images.count), file found: \(images.filter { $0.imagePath != nil }.count)")
+        let im = iMessages(days: 60, names: names).flatMap(\.messages)
+        out.append("iMessage image messages with file: \(im.filter { $0.imagePath != nil }.count)")
+        return out.joined(separator: "\n")
+    }
 
     static func diagnose() -> String {
         var out: [String] = []

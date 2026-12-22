@@ -10,6 +10,19 @@ protocol AssistantLLM: Sendable {
     func completeMany(system: String, user: String, schema: [String: Any], maxTokens: Int, count: Int) async throws -> [String]
 }
 
+/// Ein Bild für die Anfrage (JPEG oder PNG, verkleinert).
+struct LLMImage: Sendable {
+    let data: Data
+    let mimeType: String
+}
+
+/// Bilder, die zur aktuellen Anfrage gehören. Als Task-Local, damit alle Modelle (auch hinter HedgedLLM) sie
+/// sehen, ohne dass jede Schnittstelle einen weiteren Parameter braucht:
+/// `try await LLMInput.$images.withValue(images) { try await llm.complete(…) }`
+enum LLMInput {
+    @TaskLocal static var images: [LLMImage] = []
+}
+
 extension AssistantLLM {
     func completeMany(system: String, user: String, schema: [String: Any], maxTokens: Int, count: Int) async throws -> [String] {
         [try await complete(system: system, user: user, schema: schema, maxTokens: maxTokens)]
@@ -64,12 +77,15 @@ struct GeminiClient: AssistantLLM {
     }
 
     func completeMany(system: String, user: String, schema: [String: Any], maxTokens: Int, count: Int) async throws -> [String] {
+        let images = LLMInput.images
         var generation: [String: Any] = ["responseMimeType": "application/json", "maxOutputTokens": maxTokens]
         if count > 1 { generation["candidateCount"] = count }
         if let thinkingLevel { generation["thinkingConfig"] = ["thinkingLevel": thinkingLevel] }
         let body: [String: Any] = [
             "systemInstruction": ["parts": [["text": system]]],
-            "contents": [["role": "user", "parts": [["text": user]]]],
+            "contents": [["role": "user", "parts": images.map { img -> [String: Any] in
+                ["inline_data": ["mime_type": img.mimeType, "data": img.data.base64EncodedString()]]
+            } + [["text": user]]]],
             "generationConfig": generation,
         ]
         let escaped = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? model
@@ -78,7 +94,7 @@ struct GeminiClient: AssistantLLM {
             : "https://generativelanguage.googleapis.com/v1beta/models/\(escaped):generateContent"
         var req = URLRequest(url: URL(string: url)!)
         req.httpMethod = "POST"
-        req.timeoutInterval = timeout
+        req.timeoutInterval = images.isEmpty ? timeout : timeout + 10
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -130,16 +146,19 @@ struct ClaudeTextClient: AssistantLLM {
     var name: String { "Claude (\(model))" }
 
     func complete(system: String, user: String, schema: [String: Any], maxTokens: Int) async throws -> String {
+        let images = LLMInput.images
         let body: [String: Any] = [
             "model": model,
             "max_tokens": max(256, maxTokens),
             "system": system,
             "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": schema]],
-            "messages": [["role": "user", "content": user]],
+            "messages": [["role": "user", "content": images.map { img -> [String: Any] in
+                ["type": "image", "source": ["type": "base64", "media_type": img.mimeType, "data": img.data.base64EncodedString()]]
+            } + [["type": "text", "text": user]]]],
         ]
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"
-        req.timeoutInterval = 3
+        req.timeoutInterval = images.isEmpty ? 3 : 15
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         req.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")

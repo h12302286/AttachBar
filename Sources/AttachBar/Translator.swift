@@ -74,6 +74,7 @@ final class Translator {
 
     private func show(_ sel: Selection) {
         selection = sel
+        placement.anchor = sel.rect ?? CGRect(origin: NSEvent.mouseLocation, size: .zero)
         let (native, fallback) = TranslatePrompt.languages(setting: AppSettings.shared.translateTarget,
                                                            preferred: Locale.preferredLanguages)
         model.reset(text: sel.text, editable: sel.editable)
@@ -174,18 +175,11 @@ final class Translator {
         ].compactMap { $0 }
     }
 
+    private lazy var placement = AnchoredPanel(panel)
+
+    /// An die Markierung setzen und im sichtbaren Bereich halten, auch wenn die Karte danach noch wächst.
     private func layout() {
-        guard let view = panel.contentView else { return }
-        let size = view.fittingSize
-        let anchor = selection?.rect ?? CGRect(origin: NSEvent.mouseLocation, size: .zero)
-        var origin = NSPoint(x: anchor.minX - 14, y: anchor.minY - size.height + 6)   // unter der Markierung
-        let screen = NSScreen.screens.first { $0.frame.contains(anchor.origin) } ?? NSScreen.main
-        if let s = screen?.frame {
-            if origin.y < s.minY + 4 { origin.y = anchor.maxY - 6 }                   // sonst darüber
-            origin.x = min(max(s.minX + 4, origin.x), s.maxX - size.width - 4)
-            origin.y = min(max(s.minY + 4, origin.y), s.maxY - size.height - 4)
-        }
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        placement.place()
     }
 
     // MARK: Markierung lesen

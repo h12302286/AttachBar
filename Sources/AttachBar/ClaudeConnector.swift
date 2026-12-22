@@ -136,10 +136,11 @@ final class ConnectorTools {
         ],
         [
             "name": "get_conversation",
-            "description": "Recent messages of one conversation (oldest first, isFromMe marks the user's own) plus the user's tone profile for this person: du/Sie, language, typical length, emojis, greeting, sign-off and real example messages. Use this before drafting a reply so it sounds like the user.",
+            "description": "Recent messages of one conversation (oldest first, isFromMe marks the user's own) plus the user's tone profile for this person: du/Sie, language, typical length, emojis, greeting, sign-off and real example messages. The latest photos, screenshots or stickers the other person sent are attached as images, and messages with an image carry a short on-device description of it. Use this before drafting a reply so it sounds like the user and answers what the images show.",
             "inputSchema": ["type": "object", "properties": [
                 "id": ["type": "string", "description": "Conversation id from list_unanswered or search_chats"],
                 "limit": ["type": "integer", "description": "Number of recent messages (default 25)"],
+                "images": ["type": "boolean", "description": "Attach the latest photos, screenshots or stickers the other person sent (default true)"],
             ], "required": ["id"]],
         ],
         [
@@ -180,6 +181,11 @@ final class ConnectorTools {
         }
         let args = req["args"] as? [String: Any] ?? [:]
         do {
+            if tool == "get_conversation" {
+                let (text, images) = try await conversation(args)
+                return reply(["ok": true, "text": text,
+                              "images": images.map { ["data": $0.data.base64EncodedString(), "mimeType": $0.mimeType] }])
+            }
             let text = try await run(tool, args)
             return reply(["ok": true, "text": text])
         } catch {
@@ -210,21 +216,6 @@ final class ConnectorTools {
             let loaded = Dictionary(grouping: model.allConversations, by: \.channel.label).mapValues(\.count)
             return json(["count": list.count, "conversations": Array(items), "note": accessNote() ?? "",
                          "loaded": loaded, "access": model.access.map { "\($0.key.label): \($0.value)" }.sorted()])
-
-        case "get_conversation":
-            await model.fresh()
-            guard let id = args["id"] as? String, let c = model.conversation(id) else { throw ToolError(description: "Conversation not found") }
-            let limit = (args["limit"] as? Int) ?? 25
-            let tone = model.tones[c.id] ?? ToneProfile.build(from: c.ownHistory)
-            return json([
-                "id": c.id, "channel": c.channel.label, "name": c.name, "isGroup": c.isGroup,
-                "messages": c.messages.suffix(limit).map { m in
-                    ["from": m.isFromMe ? "me" : (m.sender.isEmpty ? c.name : m.sender), "isFromMe": m.isFromMe,
-                     "text": String(m.text.prefix(2000)), "at": iso(m.date)]
-                },
-                "tone": tone.promptText(name: c.name),
-                "toneSummary": tone.summary,
-            ])
 
         case "search_chats":
             await model.fresh()
@@ -274,6 +265,31 @@ final class ConnectorTools {
         }
     }
 
+    /// Verlauf, Ton-Profil und die neuesten Bilder der anderen Person (lokal beschrieben und als Bild).
+    private func conversation(_ args: [String: Any]) async throws -> (String, [LLMImage]) {
+        await model.fresh()
+        guard let id = args["id"] as? String, let found = model.conversation(id) else { throw ToolError(description: "Conversation not found") }
+        let limit = (args["limit"] as? Int) ?? 25
+        let wantsImages = (args["images"] as? Bool) ?? true
+        let prepared = await ChatImageLoader.prepare(found, withImages: wantsImages)
+        let c = prepared.conversation
+        let tone = model.tones[c.id] ?? ToneProfile.build(from: c.ownHistory)
+        let text = json([
+            "id": c.id, "channel": c.channel.label, "name": c.name, "isGroup": c.isGroup,
+            "messages": c.messages.suffix(limit).map { m -> [String: Any] in
+                var item: [String: Any] = ["from": m.isFromMe ? "me" : (m.sender.isEmpty ? c.name : m.sender), "isFromMe": m.isFromMe,
+                                           "text": String(m.text.prefix(2000)), "at": iso(m.date)]
+                if let note = m.imageNote { item["image"] = note }
+                return item
+            },
+            "tone": tone.promptText(name: c.name),
+            "toneSummary": tone.summary,
+            "imagesAttached": prepared.images.count,
+            "imagesNote": prepared.images.isEmpty ? "" : "The attached images belong, in order, to the messages that have an \"image\" field.",
+        ])
+        return (text, prepared.images)
+    }
+
     private func accessNote() -> String? {
         let blocked = model.access.filter { $0.value == .noPermission }.map(\.key.label).sorted()
         return blocked.isEmpty ? nil
@@ -312,8 +328,8 @@ enum MCPBridge {
                     "serverInfo": ["name": "attachbar", "title": "AttachBar", "version": "1.0"],
                     "instructions": """
                     AttachBar connects the user's own Mac messages (WhatsApp, iMessage) and their on-device memory. \
-                    To help with replies: list_unanswered, then get_conversation for the tone profile and real \
-                    examples, draft in exactly that style, show the draft to the user, and only after their OK \
+                    To help with replies: list_unanswered, then get_conversation for the tone profile, real \
+                    examples and any photos or screenshots that were sent, draft in exactly that style, show the draft to the user, and only after their OK \
                     call send_reply. The user can still undo within 5 seconds.
                     """,
                 ])
@@ -325,8 +341,10 @@ enum MCPBridge {
                 let params = msg["params"] as? [String: Any] ?? [:]
                 let name = params["name"] as? String ?? ""
                 let args = params["arguments"] as? [String: Any] ?? [:]
-                let (text, isError) = call(name, args)
-                respond(id, result: ["content": [["type": "text", "text": text]], "isError": isError])
+                let (text, images, isError) = call(name, args)
+                let content: [[String: Any]] = [["type": "text", "text": text]]
+                    + images.map { ["type": "image", "data": $0.data, "mimeType": $0.mimeType] }
+                respond(id, result: ["content": content, "isError": isError])
             default:
                 respond(id, error: ["code": -32601, "message": "Unknown method \(method)"])
             }
@@ -334,8 +352,8 @@ enum MCPBridge {
         exit(0)
     }
 
-    static func call(_ name: String, _ args: [String: Any]) -> (String, Bool) {
-        guard let payload = try? JSONSerialization.data(withJSONObject: ["tool": name, "args": args]) else { return ("Invalid arguments", true) }
+    static func call(_ name: String, _ args: [String: Any]) -> (String, [(data: String, mimeType: String)], Bool) {
+        guard let payload = try? JSONSerialization.data(withJSONObject: ["tool": name, "args": args]) else { return ("Invalid arguments", [], true) }
         var answer = ConnectorSocket.request(payload)
         if answer == nil || answer?.isEmpty == true {
             // App läuft nicht: starten und kurz warten
@@ -352,10 +370,16 @@ enum MCPBridge {
         }
         guard let data = answer, !data.isEmpty,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return ("AttachBar is not responding. Is the app running (menu bar) and is the Claude connector turned on in Settings?", true)
+            return ("AttachBar is not responding. Is the app running (menu bar) and is the Claude connector turned on in Settings?", [], true)
         }
-        if obj["ok"] as? Bool == true { return (obj["text"] as? String ?? "", false) }
-        return (obj["error"] as? String ?? "Fehler", true)
+        if obj["ok"] as? Bool == true {
+            let images = (obj["images"] as? [[String: Any]] ?? []).compactMap { i -> (data: String, mimeType: String)? in
+                guard let d = i["data"] as? String, let m = i["mimeType"] as? String else { return nil }
+                return (d, m)
+            }
+            return (obj["text"] as? String ?? "", images, false)
+        }
+        return (obj["error"] as? String ?? "Fehler", [], true)
     }
 
     static func respond(_ id: Any?, result: Any? = nil, error: [String: Any]? = nil) {

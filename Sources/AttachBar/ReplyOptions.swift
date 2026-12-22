@@ -109,7 +109,17 @@ final class ReplyOptionsModel: ObservableObject {
     @Published var width: CGFloat = 420
     @Published var appeared = false
     @Published var loading = false
+    /// Mail (Briefstil, blau, mehrzeilige Vorschau) oder Chat (Sprechblasen, grün).
+    @Published var mail = false
+    /// Antwort unter der Maus (nil: keine) und die gerade per Doppelklick gewählte (kurzes Aufleuchten).
+    @Published var hovered: Int?
+    @Published var pressed: Int?
+    /// Rahmen der Antworten in der Karte (oben links = 0,0), für Maus-Treffer.
+    var rowFrames: [Int: CGRect] = [:]
     let start = Date()
+    /// Klick wählt eine Antwort aus, Doppelklick setzt sie ein.
+    var onSelect: (Int) -> Void = { _ in }
+    var onPick: (Int) -> Void = { _ in }
     /// Nach dem Ziehen mit der Maus und nach Doppelklick (zurück an den Standardplatz).
     var onDrag: () -> Void = {}
     var onReset: () -> Void = {}
@@ -131,6 +141,24 @@ final class ReplyOptionsController {
         let view = FirstMouseHostingView(rootView: ReplyOptionsView(model: model))
         view.onMoved = { [weak self] in self?.model.onDrag() }
         view.onDoubleClick = { [weak self] in self?.model.onReset() }
+        view.rowAt = { [weak self] p in
+            guard let self else { return nil }
+            return self.model.rowFrames.first { $0.value.contains(p) }?.key
+        }
+        view.onHover = { [weak self] i in
+            guard let self, self.model.hovered != i else { return }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.75)) { self.model.hovered = i }
+        }
+        view.onRowClick = { [weak self] i, count in
+            guard let self, self.model.items.indices.contains(i) else { return }
+            if count >= 2 {
+                withAnimation(.spring(response: 0.2, dampingFraction: 0.6)) { self.model.pressed = i }
+                // Kurz aufleuchten lassen, dann einsetzen
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { self.model.onPick(i); self.model.pressed = nil }
+            } else {
+                self.model.onSelect(i)
+            }
+        }
         p.contentView = view
         // Jede Bewegung, die nicht von layout() kommt, hat die Person selbst gemacht: Platz merken
         moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
@@ -181,10 +209,12 @@ final class ReplyOptionsController {
     }
 
     /// Sofort zeigen, während die Antworten noch geschrieben werden.
-    func showLoading(name: String, field: CGRect?, caret: CGRect?) {
+    func showLoading(name: String, field: CGRect?, caret: CGRect?, mail: Bool = false) {
+        model.mail = mail
         model.items = []
         model.loading = true
         model.selected = 0
+        model.hovered = nil
         model.name = name
         model.width = Self.width(for: field)
         model.appeared = false
@@ -203,10 +233,12 @@ final class ReplyOptionsController {
         layout(field: field, caret: caret)
     }
 
-    func show(_ items: [InboxPrompt.Suggestion], name: String, field: CGRect?, caret: CGRect?) {
+    func show(_ items: [InboxPrompt.Suggestion], name: String, field: CGRect?, caret: CGRect?, mail: Bool = false) {
+        model.mail = mail
         model.loading = false
         model.items = Array(items.prefix(3))
         model.selected = 0
+        model.hovered = nil
         model.name = name
         model.width = Self.width(for: field)
         model.appeared = false
@@ -268,6 +300,29 @@ final class ReplyOptionsController {
         return CGSize(width: panel.frame.origin.x - before.x, height: panel.frame.origin.y - before.y)
     }
 
+    /// Selbsttest für Maus (nur --options-preview --mouse-selftest): Überfahren und Doppelklick auf Antwort 2
+    /// als Ereignisse an das eigene Panel. Liefert (getroffene Antwort beim Überfahren, eingesetzte Antwort).
+    func selfTestMouse() async -> (hovered: Int?, picked: Int?) {
+        guard let frame = model.rowFrames[1], let view = panel.contentView else { return (nil, nil) }
+        let flipped = view.isFlipped
+        let inView = NSPoint(x: frame.midX, y: flipped ? frame.midY : view.bounds.height - frame.midY)
+        let inWindow = view.convert(inView, to: nil)
+        func ev(_ type: NSEvent.EventType, clicks: Int) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: inWindow, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
+        }
+        view.mouseMoved(with: ev(.mouseMoved, clicks: 0))
+        try? await Task.sleep(for: .milliseconds(300))
+        let hovered = model.hovered
+        var picked: Int?
+        let old = model.onPick
+        model.onPick = { picked = $0 }
+        panel.sendEvent(ev(.leftMouseDown, clicks: 2))
+        try? await Task.sleep(for: .milliseconds(400))
+        model.onPick = old
+        return (hovered, picked)
+    }
+
     func hide() {
         model.appeared = false
         panel.orderOut(nil)
@@ -281,13 +336,18 @@ struct ReplyOptionsView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { t in
             let angle = t.date.timeIntervalSince(model.start) * 40
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(LinearGradient(colors: Array(Glow.colors.prefix(3)), startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Text("Replies").font(.system(size: 12, weight: .semibold))
-                    if !model.name.isEmpty {
-                        Text("in your tone with \(model.name)").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 7) {
+                    Image(systemName: model.mail ? "envelope.fill" : "bubble.left.and.bubble.right.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(LinearGradient(colors: accent, startPoint: .topLeading, endPoint: .bottomTrailing)))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(model.mail ? (model.name.isEmpty ? "Mail reply" : "Reply to \(model.name)")
+                                        : (model.name.isEmpty ? "Chat replies" : "Reply to \(model.name)"))
+                            .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(model.mail ? "Full drafts in your tone" : "Short replies in your tone")
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "line.3.horizontal").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
@@ -320,23 +380,41 @@ struct ReplyOptionsView: View {
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.02)))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Glow.gradient(angle), lineWidth: 1.5)
+                    .strokeBorder(border(angle), lineWidth: 1.5)
                     .opacity(0.9)
             )
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Glow.gradient(angle), lineWidth: 8).blur(radius: 12).opacity(0.45)
+                    .stroke(border(angle), lineWidth: 8).blur(radius: 12).opacity(0.4)
             )
             .padding(14)
             .scaleEffect(model.appeared ? 1 : 0.96, anchor: .bottom)
             .opacity(model.appeared ? 1 : 0)
         }
         .fixedSize()
+        .coordinateSpace(name: "card")
+        .onPreferenceChange(RowFramesKey.self) { frames in
+            MainActor.assumeIsolated { model.rowFrames = frames }
+        }
+    }
+
+    /// Mail: Blau bis Violett. Chat: Grün bis Türkis.
+    private var accent: [Color] {
+        model.mail ? [Color(red: 0.25, green: 0.52, blue: 1.0), Color(red: 0.50, green: 0.38, blue: 0.98)]
+                   : [Color(red: 0.15, green: 0.78, blue: 0.45), Color(red: 0.10, green: 0.65, blue: 0.75)]
+    }
+
+    private func border(_ angle: Double) -> AngularGradient {
+        let c = accent
+        return AngularGradient(colors: [c[0], c[1], c[0].opacity(0.5), c[1], c[0]], center: .center,
+                               angle: .degrees(angle))
     }
 
     @ViewBuilder
     private func row(_ i: Int, _ s: InboxPrompt.Suggestion, angle: Double) -> some View {
         let on = i == model.selected
+        let hover = model.hovered == i
+        let pressed = model.pressed == i
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text("⌥\(i + 1)").font(.system(size: 9, weight: .bold, design: .rounded))
@@ -345,27 +423,89 @@ struct ReplyOptionsView: View {
                     .foregroundStyle(.secondary)
                 Text(s.label.isEmpty ? "Option \(i + 1)" : s.label)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(on ? AnyShapeStyle(LinearGradient(colors: [Glow.colors[0], Glow.colors[2]], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(on || hover ? AnyShapeStyle(LinearGradient(colors: accent, startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(.secondary))
+                Spacer(minLength: 4)
+                // Beim Überfahren: Hinweis, dass ein Doppelklick einsetzt
+                HStack(spacing: 3) {
+                    Image(systemName: "cursorarrow.click.2").font(.system(size: 9, weight: .semibold))
+                    Text("Insert").font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                }
+                .foregroundStyle(LinearGradient(colors: accent, startPoint: .leading, endPoint: .trailing))
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Capsule().fill(Color.primary.opacity(0.07)))
+                .opacity(hover ? 1 : 0)
+                .offset(x: hover ? 0 : 6)
             }
             // Vorschau ohne Zeilenumbrüche ("Hallo Silvia,\n…" kostet sonst eine Zeile); eingefügt wird der Originaltext.
             // Nur die gewählte Antwort ganz, die anderen einzeilig: Die Karte bleibt klein.
-            Text(s.text.replacingOccurrences(of: "\n", with: " "))
-                .font(.system(size: 13))
-                .foregroundStyle(on ? .primary : .secondary)
-                .lineLimit(on ? 4 : 1)
-                .fixedSize(horizontal: false, vertical: true)
+            if model.mail {
+                // Mail: wie ein Brief, Absätze bleiben; die gewählte Antwort fast ganz, die anderen zwei Zeilen
+                Text(on ? s.text : s.text.replacingOccurrences(of: "\n", with: " "))
+                    .font(.system(size: 12.5))
+                    .lineSpacing(2)
+                    .foregroundStyle(on ? .primary : .secondary)
+                    .lineLimit(on ? 12 : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, on ? 10 : 0).padding(.vertical, on ? 8 : 0)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(on ? 0.05 : 0)))
+                    .overlay(alignment: .leading) {
+                        if on {
+                            RoundedRectangle(cornerRadius: 1.5).fill(LinearGradient(colors: accent, startPoint: .top, endPoint: .bottom))
+                                .frame(width: 3).padding(.vertical, 6)
+                        }
+                    }
+                    .padding(.top, 2)
+            } else {
+                // Chat: als Sprechblase, so wie sie im Chat aussähe
+                Text(s.text.replacingOccurrences(of: "\n", with: " "))
+                    .font(.system(size: 13))
+                    .foregroundStyle(on ? .primary : .secondary)
+                    .lineLimit(on ? 4 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(
+                        UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, bottomTrailingRadius: 3,
+                                               topTrailingRadius: 12, style: .continuous)
+                            .fill(on ? AnyShapeStyle(LinearGradient(colors: accent.map { $0.opacity(0.28) }, startPoint: .leading, endPoint: .trailing))
+                                     : AnyShapeStyle(Color.primary.opacity(0.06)))
+                    )
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.top, 2)
+            }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(on ? Color.primary.opacity(0.08) : .clear)
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(on ? 0.08 : hover ? 0.05 : 0))
+                // Beim Überfahren ein weicher farbiger Schein von links
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(LinearGradient(colors: [accent[0].opacity(0.18), accent[1].opacity(0.08), .clear],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .opacity(hover || pressed ? 1 : 0)
+            }
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(on ? AnyShapeStyle(Glow.gradient(angle * 3)) : AnyShapeStyle(Color.clear), lineWidth: 1)
+                .strokeBorder(on || hover ? AnyShapeStyle(border(angle * 3)) : AnyShapeStyle(Color.clear),
+                              lineWidth: pressed ? 2 : 1)
+                .opacity(on ? 1 : hover ? 0.6 : 0)
         )
+        .shadow(color: accent[0].opacity(hover ? 0.25 : 0), radius: hover ? 8 : 0)
+        .scaleEffect(pressed ? 0.97 : hover ? 1.012 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: hover)
+        .animation(.spring(response: 0.2, dampingFraction: 0.6), value: pressed)
+        .background(GeometryReader { g in
+            Color.clear.preference(key: RowFramesKey.self, value: [i: g.frame(in: .named("card"))])
+        })
     }
+}
+
+struct RowFramesKey: PreferenceKey {
+    static let defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) { value.merge(nextValue()) { $1 } }
 }
 
 /// Das Panel wird nie aktiv (der Fokus bleibt im Chat): Es nimmt den ersten Klick an und lässt sich mit der Maus
@@ -374,7 +514,30 @@ struct ReplyOptionsView: View {
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     var onMoved: () -> Void = {}
     var onDoubleClick: () -> Void = {}
+    /// Antwort an einem Punkt der Karte (oben links = 0,0), Überfahren und Klicks darauf.
+    var rowAt: (CGPoint) -> Int? = { _ in nil }
+    var onHover: (Int?) -> Void = { _ in }
+    var onRowClick: (Int, Int) -> Void = { _, _ in }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var tracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        // activeAlways: das Panel wird nie aktiv, soll aber trotzdem aufs Überfahren reagieren
+        let t = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                               owner: self, userInfo: nil)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    private func cardPoint(_ e: NSEvent) -> CGPoint {
+        let p = convert(e.locationInWindow, from: nil)
+        return isFlipped ? p : CGPoint(x: p.x, y: bounds.height - p.y)
+    }
+    override func mouseMoved(with event: NSEvent) { onHover(rowAt(cardPoint(event))) }
+    override func mouseEntered(with event: NSEvent) { onHover(rowAt(cardPoint(event))) }
+    override func mouseExited(with event: NSEvent) { onHover(nil) }
     /// Alle Klicks landen hier (SwiftUI würde sie sonst an eigene Unteransichten geben).
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) != nil ? self : nil }
 
@@ -385,7 +548,11 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 { onDoubleClick(); return }
+        let row = rowAt(cardPoint(event))
+        if event.clickCount >= 2 {
+            if let row { onRowClick(row, 2) } else { onDoubleClick() }
+            return
+        }
         guard let window else { return }
         let start = Self.screenPoint(event)
         let origin = window.frame.origin
@@ -396,7 +563,7 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
             if o != window.frame.origin { window.setFrameOrigin(o); moved = true }
             if e.type == .leftMouseUp { break }
         }
-        if moved { onMoved() }
+        if moved { onMoved() } else if let row { onRowClick(row, 1) }
     }
 }
 

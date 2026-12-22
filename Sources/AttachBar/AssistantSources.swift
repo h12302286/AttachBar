@@ -54,6 +54,134 @@ final class CalendarSource: @unchecked Sendable {
     }
     var needsRequest: Bool { EKEventStore.authorizationStatus(for: .event) == .notDetermined }
 
+    /// Kalender, in die man schreiben kann: (Kennung, Name, Konto, Art).
+    func writableCalendars() -> [(id: String, title: String, account: String, kind: String)] {
+        guard isAuthorized else { return [] }
+        return store.calendars(for: .event).filter(\.allowsContentModifications).map { c in
+            let kind: String
+            switch c.source?.sourceType {
+            case .exchange: kind = "Exchange"
+            case .calDAV: kind = "CalDAV"
+            case .local: kind = "Lokal"
+            case .subscribed: kind = "Abo"
+            default: kind = "Andere"
+            }
+            return (c.calendarIdentifier, c.title, c.source?.title ?? "", kind)
+        }
+    }
+
+    /// Termine je Kalender in den nächsten 14 Tagen und ob einer davon so heißt (Diagnose).
+    func calendarStats(contains word: String) -> [String: (count: Int, hit: Bool)] {
+        var out: [String: (count: Int, hit: Bool)] = [:]
+        for e in events() where e.startDate > Date() && e.startDate < Date().addingTimeInterval(14 * 86400) {
+            let id = e.calendar.calendarIdentifier
+            let cur = out[id] ?? (0, false)
+            out[id] = (cur.count + 1, cur.hit || (e.title ?? "").lowercased().contains(word))
+        }
+        return out
+    }
+
+    /// Kennungen der Termine, die AttachBar eingetragen hat.
+    static var ownIDs: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "attachbarEventIDs") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "attachbarEventIDs") }
+    }
+
+    /// Von AttachBar eingetragene Termine (auch ältere mit AttachBar-Notiz).
+    func attachBarEvents() -> [EKEvent] {
+        let ids = Set(Self.ownIDs)
+        return events().filter { ids.contains($0.eventIdentifier ?? "") || ($0.notes ?? "").contains("von AttachBar") }
+    }
+
+    /// Von AttachBar eingetragene Termine in den Zielkalender verschieben und alte AttachBar-Notizen entfernen.
+    /// Liefert die Anzahl geänderter Termine.
+    func moveAttachBarEvents() -> Int {
+        guard isAuthorized, let target = targetCalendar else { return 0 }
+        var changed = 0
+        for e in attachBarEvents() where e.startDate > Date().addingTimeInterval(-86400) {
+            var dirty = false
+            if (e.notes ?? "").contains("von AttachBar") { e.notes = nil; dirty = true }
+            var newID = false
+            if e.calendar.calendarIdentifier != target.calendarIdentifier {
+                // In ein anderes Konto verschieben: neu anlegen und alten löschen (Exchange erlaubt kein Umhängen)
+                let copy = EKEvent(eventStore: store)
+                copy.title = e.title; copy.startDate = e.startDate; copy.endDate = e.endDate
+                copy.location = e.location; copy.isAllDay = e.isAllDay; copy.calendar = target
+                if (try? store.save(copy, span: .thisEvent, commit: true)) != nil {
+                    try? store.remove(e, span: .thisEvent, commit: true)
+                    Self.ownIDs = Self.ownIDs.filter { $0 != e.eventIdentifier } + [copy.eventIdentifier ?? ""]
+                    newID = true
+                    changed += 1
+                }
+            }
+            if dirty, !newID, (try? store.save(e, span: .thisEvent, commit: true)) != nil { changed += 1 }
+        }
+        if changed > 0 { lock.lock(); cachedAt = .distantPast; lock.unlock() }
+        return changed
+    }
+
+    /// Kurzbeschreibung der AttachBar-Termine (Diagnose: Titel, Zeit, Kalender).
+    func attachBarEventsText() -> [String] {
+        attachBarEvents().map { "\($0.title ?? "") · \($0.startDate.formatted(date: .abbreviated, time: .shortened)) · \($0.calendar.title) (\($0.calendar.source?.title ?? ""))" }
+    }
+
+    /// Gewählter Zielkalender (Einstellungen), sonst der Standardkalender von macOS.
+    private var targetCalendar: EKCalendar? {
+        if let id = UserDefaults.standard.string(forKey: "targetCalendarID"), !id.isEmpty,
+           let c = store.calendar(withIdentifier: id), c.allowsContentModifications { return c }
+        // Ohne Auswahl: privat vor Arbeit. Zuerst der Uni-Kalender, dann der private iCloud-Kalender, sonst macOS.
+        let all = store.calendars(for: .event).filter(\.allowsContentModifications)
+        let skip = ["birthday", "geburtstag", "holiday", "feiertag"]
+        let usable = all.filter { c in !skip.contains { c.title.lowercased().contains($0) } }
+        if let uni = usable.first(where: { Self.isAcademic($0.source?.title ?? "") }) { return uni }
+        if let icloud = usable.first(where: { $0.source?.sourceType == .calDAV && ($0.source?.title ?? "").lowercased().contains("icloud") }) {
+            return icloud
+        }
+        return store.defaultCalendarForNewEvents
+    }
+
+    static func isAcademic(_ account: String) -> Bool {
+        let d = (account.split(separator: "@").last.map(String.init) ?? "").lowercased()
+        return d.contains(".ac.") || d.hasSuffix(".edu") || d.hasPrefix("uni") || d.contains(".uni") || d.hasPrefix("s.")
+            || d.contains("student") || d.contains("hochschule")
+    }
+
+    /// Name des Kalenders, in den neue Termine kommen.
+    var defaultCalendarName: String {
+        guard let c = targetCalendar else { return "" }
+        let acc = c.source?.title ?? ""
+        return acc.isEmpty ? c.title : "\(c.title) (\(acc))"
+    }
+
+    /// Termin in den Standardkalender eintragen. Liefert die Kennung des neuen Termins.
+    func addEvent(title: String, start: Date, end: Date, location: String, notes: String) throws -> String {
+        guard isAuthorized else { throw NSError(domain: "AttachBar", code: 1, userInfo: [NSLocalizedDescriptionKey: "No calendar access"]) }
+        guard let cal = targetCalendar else {
+            throw NSError(domain: "AttachBar", code: 2, userInfo: [NSLocalizedDescriptionKey: "No default calendar set in Calendar"])
+        }
+        let e = EKEvent(eventStore: store)
+        e.title = title
+        e.startDate = start
+        e.endDate = end
+        e.location = location.isEmpty ? nil : location
+        // Keine Notiz im Termin: AttachBar merkt sich seine Termine selbst (für "rückgängig" und Umziehen)
+        _ = notes
+        e.calendar = cal
+        try store.save(e, span: .thisEvent, commit: true)
+        lock.lock(); cachedAt = .distantPast; lock.unlock()
+        let id = e.eventIdentifier ?? ""
+        if !id.isEmpty { Self.ownIDs = Array((Self.ownIDs + [id]).suffix(300)) }
+        return id
+    }
+
+    /// Von AttachBar eingetragenen Termin wieder löschen ("rückgängig").
+    func removeEvent(id: String) -> Bool {
+        guard isAuthorized, let e = store.event(withIdentifier: id) else { return false }
+        do { try store.remove(e, span: .thisEvent, commit: true) } catch { return false }
+        lock.lock(); cachedAt = .distantPast; lock.unlock()
+        return true
+    }
+
     func requestAccess() async -> Bool {
         (try? await store.requestFullAccessToEvents()) ?? false
     }
@@ -62,7 +190,7 @@ final class CalendarSource: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if Date().timeIntervalSince(cachedAt) > 300 {
             let start = Date().addingTimeInterval(-14 * 86400)
-            let end = Date().addingTimeInterval(90 * 86400)
+            let end = Date().addingTimeInterval(200 * 86400)
             let pred = store.predicateForEvents(withStart: start, end: end, calendars: nil)
             cache = store.events(matching: pred).sorted { $0.startDate < $1.startDate }
             cachedAt = Date()
@@ -99,6 +227,39 @@ final class CalendarSource: @unchecked Sendable {
                         calendar: Self.label($0.calendar), location: $0.location ?? "")
         }
         return Agenda.availability(list, days: days, now: now, question: question)
+    }
+
+    /// Termine in einem Zeitraum für die Meeting-Vorbereitung (mit Teilnehmenden, ohne einen selbst).
+    func meetings(from: Date, to: Date) -> [MeetingInfo] {
+        guard isAuthorized else { return [] }
+        return events().filter { $0.startDate < to && $0.endDate > from }.map(Self.meeting)
+    }
+
+    /// Frühere Termine mit gleichem Titel (Serien wie "Roadmap Sync"): Datum und Notizen.
+    func previous(title: String, before: Date, days: Int = 60) -> [String] {
+        guard isAuthorized, !title.isEmpty else { return [] }
+        let since = before.addingTimeInterval(-Double(days) * 86400)
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "de_DE")
+        df.dateFormat = "d. MMM"
+        return events().filter { ($0.title ?? "") == title && $0.startDate < before && $0.startDate > since }
+            .suffix(5).map { e in
+                let notes = (e.notes ?? "").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                return "- \(df.string(from: e.startDate))" + (notes.isEmpty ? "" : ": " + String(notes.prefix(300)))
+            }
+    }
+
+    static func meeting(_ e: EKEvent) -> MeetingInfo {
+        let people = (e.attendees ?? []).filter { !$0.isCurrentUser }.map { p -> MeetingInfo.Person in
+            let mail = p.url.absoluteString.replacingOccurrences(of: "mailto:", with: "").removingPercentEncoding ?? ""
+            return .init(name: p.name ?? "", email: mail.contains("@") ? mail.lowercased() : "")
+        }
+        let id = (e.calendarItemExternalIdentifier ?? e.eventIdentifier ?? UUID().uuidString) + "|" + String(Int(e.startDate.timeIntervalSince1970))
+        var m = MeetingInfo(id: id, title: e.title ?? "Termin", start: e.startDate, end: e.endDate,
+                            location: e.location ?? "", notes: e.notes ?? "", url: e.url?.absoluteString ?? "",
+                            calendar: label(e.calendar), attendees: people, allDay: e.isAllDay)
+        m.organizedByMe = e.organizer?.isCurrentUser ?? (e.attendees?.isEmpty ?? true)
+        return m
     }
 
     /// Lesbarer Kalendername fürs Modell: Uni-Konten (z. B. …@student.uni.example) heißen "Uni", generische Namen
@@ -225,6 +386,9 @@ enum DocumentSource {
         // Dateinamen (jedes Alter), Dateiinhalt (letztes Jahr) und Mails gleichzeitig suchen
         let lock = NSLock()
         nonisolated(unsafe) var hits: [SpotlightSearch.Hit] = []
+        nonisolated(unsafe) var mails: [AssistantSnippet] = []
+        // Bei vielen Suchbegriffen müssen mindestens zwei passen, sonst ist es Zufall ("screen" in "screening").
+        let minScore: Double = terms.count >= 3 ? 2 : 1
         DispatchQueue.concurrentPerform(iterations: 3) { i in
             var found: [SpotlightSearch.Hit] = []
             switch i {
@@ -234,8 +398,22 @@ enum DocumentSource {
                 found = SpotlightSearch.matching(terms: terms, types: documentTypes, days: 365, root: home,
                                                  exclude: exclude, limit: 25)
             case 2 where mail:
-                found = SpotlightSearch.matching(terms: terms, types: ["com.apple.mail.emlx"], days: 365,
-                                                 root: home.appendingPathComponent("Library/Mail"), exclude: [], limit: 25)
+                // Apple Mail über die eigene Datenbank (Spotlight kennt Mails oft nicht), mit den passenden Links
+                var list: [AssistantSnippet] = []
+                for (j, h) in MailIndex.shared.search(terms: terms, need: Int(minScore), limit: 8).enumerated() {
+                    if Date().timeIntervalSince(start) > deadline { break }
+                    guard let f = h.file else { continue }
+                    let doc = MailText.read(f)
+                    let body = doc.body ?? ""
+                    let score = AssistantText.score(doc.title + " " + body, terms: terms)
+                    guard score >= minScore else { continue }
+                    var text = AssistantText.excerpt(body, terms: terms, radius: 150, maxLength: 420)
+                    let raw = (try? FileHandle(forReadingFrom: f).read(upToCount: 300_000)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                    let links = MailLinks.extract(raw).filter { l in terms.contains { LinkSuggest.bare(l).contains($0.lowercased()) } }
+                    if !links.isEmpty { text += "\nLinks: " + links.prefix(3).joined(separator: " ") }
+                    list.append(AssistantSnippet(id: "m\(j)", kind: .mail, title: doc.title, text: text, date: h.date, score: score))
+                }
+                lock.lock(); mails = list; lock.unlock()
             default: break
             }
             lock.lock(); hits += found; lock.unlock()
@@ -246,9 +424,7 @@ enum DocumentSource {
             (hit, AssistantText.score(hit.url.deletingPathExtension().lastPathComponent, terms: terms))
         }.sorted { ($0.1, $0.0.modified) > ($1.1, $1.0.modified) }
 
-        // Bei vielen Suchbegriffen müssen mindestens zwei passen, sonst ist es Zufall ("screen" in "screening").
-        let minScore: Double = terms.count >= 3 ? 2 : 1
-        var out: [AssistantSnippet] = []
+        var out: [AssistantSnippet] = mails
         for (i, (hit, nameScore)) in ranked.prefix(16).enumerated() {
             if Date().timeIntervalSince(start) > deadline { break }
             let isMail = hit.url.pathExtension == "emlx"
@@ -306,7 +482,10 @@ enum MailText {
         }
         let subject = decodeMIMEHeader(header("Subject") ?? "Mail")
         let from = decodeMIMEHeader(header("From") ?? "")
-        var body = parts.dropFirst().joined(separator: "\n\n")
+        var body = raw.range(of: "content-transfer-encoding:", options: .caseInsensitive) != nil
+            ? MIMEParts.decode(raw) : parts.dropFirst().joined(separator: "\n\n")
+        body = body.replacingOccurrences(of: "(?s)<style[^>]*>.*?</style>", with: " ", options: [.regularExpression, .caseInsensitive])
+        body = body.replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&amp;", with: "&")
         body = body.replacingOccurrences(of: "=\r\n", with: "").replacingOccurrences(of: "=\n", with: "")
         body = body.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
         body = body.replacingOccurrences(of: "=C3=A4", with: "ä").replacingOccurrences(of: "=C3=B6", with: "ö")
@@ -744,6 +923,35 @@ enum ChatGenerateDebug {
             done = true
         }
         while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        exit(0)
+    }
+}
+
+enum LinkDebug {
+    /// Zeigt Suchbegriffe, Mail-Ausschnitte (nur Art, Punkte, Links) und welchen Link "link für X:" vorschlägt.
+    static func run(_ text: String) -> Never {
+        let rules = RulesConfig.defaults
+        let terms = AssistantText.terms(text, rules: rules)
+        print("terms:", terms)
+        let t0 = Date()
+        let snips = DocumentSource.search(terms: terms, files: true, mail: true, exclude: rules.spotlight.excludePathContains, deadline: 3)
+        print("DocumentSource: \(snips.count) snippets in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+        for s in snips { print("  \(s.kind) score \(s.score) links: \(MailLinks.extract(s.text).prefix(3))") }
+        guard let ask = LinkAsk.parse(text) else { print("not a link ask"); exit(0) }
+        let t1 = Date()
+        let cands = MailIndex.shared.links(topic: ask.topic)
+        let t2 = Date()
+        let msgs = MessageSources.linkMessages(topic: ask.topic)
+        let chats = ChatLinkCandidates.from(msgs)
+        let chatOnly = CommandLine.arguments.contains("--chats-only")
+        let s = LinkSuggest.suggest(display: ask.topic.joined(separator: " "), typed: "", account: nil,
+                                    candidates: LinkSuggest.merge((chatOnly ? [] : OwnLinks.all + UsedLinks.all + cands) + chats))
+        print("link ask \(ask.topic): \(cands.count) mail links in \(Int(t2.timeIntervalSince(t1) * 1000)) ms, \(msgs.count) chat messages -> \(chats.count) chat links in \(Int(Date().timeIntervalSince(t2) * 1000)) ms -> \(s?.url ?? "none")")
+        let t3 = Date()
+        _ = ChatLinkCandidates.from(MessageSources.linkMessages(topic: ask.topic))
+        print("second chat lookup (cached): \(Int(Date().timeIntervalSince(t3) * 1000)) ms")
+        for c in cands.prefix(3) { print("  mail \(c.uses ?? 0)x \(c.url.prefix(90))") }
+        for c in chats.prefix(5) { print("  chat \(c.uses ?? 0)x \(c.url.prefix(90)) titled \(!c.title.isEmpty)") }
         exit(0)
     }
 }

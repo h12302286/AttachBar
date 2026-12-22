@@ -39,7 +39,23 @@ public enum ImageAnalyzer {
     /// Lokale Analyse mit Apple Vision: Objekte, Text, Sticker. Nichts verlässt den Mac.
     public static func analyze(_ url: URL, modified: Date) -> ImageInfo? {
         guard let image = loadImage(url, maxPixel: 1024) else { return nil }
+        let (labels, text) = vision(image)
+        return ImageInfo(
+            modified: modified.timeIntervalSince1970,
+            labels: labels,
+            text: String(KeywordIntentClassifier.normalize(text).prefix(600)),
+            isSticker: isSticker(image)
+        )
+    }
 
+    /// Für Chats: wie `analyze`, aber der erkannte Text bleibt wörtlich (Groß-/Kleinschreibung, Satzzeichen).
+    public static func analyzeForChat(_ url: URL) -> (labels: [String], text: String, isSticker: Bool)? {
+        guard let image = loadImage(url, maxPixel: 1600) else { return nil }
+        let (labels, text) = vision(image)
+        return (labels, text, isSticker(image))
+    }
+
+    private static func vision(_ image: CGImage) -> (labels: [String], text: String) {
         let classify = VNClassifyImageRequest()
         let ocr = VNRecognizeTextRequest()
         ocr.recognitionLevel = .accurate
@@ -56,13 +72,7 @@ public enum ImageAnalyzer {
         let text = (ocr.results ?? [])
             .compactMap { $0.topCandidates(1).first?.string }
             .joined(separator: " ")
-
-        return ImageInfo(
-            modified: modified.timeIntervalSince1970,
-            labels: Array(labels),
-            text: String(KeywordIntentClassifier.normalize(text).prefix(600)),
-            isSticker: isSticker(image)
-        )
+        return (Array(labels), text)
     }
 
     /// Schneller Sticker-Test ohne Vision (für Dateien, die noch nicht im Index sind).

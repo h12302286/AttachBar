@@ -14,6 +14,7 @@ struct MenuActions {
     var setup: () -> Void
     var picker: () -> Void
     var inbox: () -> Void
+    var meetings: () -> Void
     var grant: () -> Void
     var quit: () -> Void
 }
@@ -34,6 +35,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     var onOpenSetup: () -> Void = {}
     var onOpenBar: () -> Void = {}
     var onOpenInbox: () -> Void = {}
+    var onOpenMeetings: () -> Void = {}
     /// Anzeige des Kürzels der Schnellauswahl, z. B. "⌥ Space".
     var pickerShortcut: String {
         get { model.pickerShortcut }
@@ -55,6 +57,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             setup: { [weak self] in self?.run { $0.onOpenSetup() } },
             picker: { [weak self] in self?.run { $0.onOpenBar() } },
             inbox: { [weak self] in self?.run { $0.onOpenInbox() } },
+            meetings: { [weak self] in self?.run { $0.onOpenMeetings() } },
             grant: { [weak self] in self?.run { _ in Permissions.showOnboarding() } },
             quit: { NSApp.terminate(nil) })
         let host = NSHostingController(rootView: MenuPanel(model: model, settings: settings, act: actions))
@@ -110,6 +113,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
+        ShortcutStore.shared.stopRecording()
         refreshTimer?.invalidate(); refreshTimer = nil
         if let outsideClick { NSEvent.removeMonitor(outsideClick) }
         outsideClick = nil
@@ -143,6 +147,7 @@ extension Brand {
 struct MenuPanel: View {
     @ObservedObject var model: MenuModel
     @ObservedObject var settings: AppSettings
+    @ObservedObject var keys = ShortcutStore.shared
     let act: MenuActions
 
     var body: some View {
@@ -152,17 +157,25 @@ struct MenuPanel: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 FeatureTile(symbol: "text.cursor", title: "Complete", detail: "⇥ in any app", isOn: $settings.assistantEnabled)
                 FeatureTile(symbol: "bubble.left.and.text.bubble.right", title: "Replies", detail: "in WhatsApp, Messages", isOn: $settings.assistantReplies)
-                FeatureTile(symbol: "character.bubble", title: "Translate", detail: "select, then ⌥T", isOn: $settings.translateEnabled)
-                FeatureTile(symbol: "wand.and.stars", title: "Improve", detail: "select, then ⌥R", isOn: $settings.rewriteEnabled)
+                FeatureTile(symbol: "character.bubble", title: "Translate", detail: "select text, press", isOn: $settings.translateEnabled, tool: .translate)
+                FeatureTile(symbol: "wand.and.stars", title: "Improve", detail: "select text, press", isOn: $settings.rewriteEnabled, tool: .rewrite)
             }
             .disabled(settings.isPaused)
             .opacity(settings.isPaused ? 0.45 : 1)
             VStack(spacing: 0) {
-                ActionRow(symbol: "tray.full", title: "Message Center", key: "⌥⌘M", action: act.inbox)
-                ActionRow(symbol: "magnifyingglass", title: "Quick picker", key: model.pickerShortcut, action: act.picker)
+                ActionRow(tool: .inbox, action: act.inbox)
+                ActionRow(tool: .meetings, action: act.meetings)
+                ActionRow(tool: .picker, action: act.picker)
             }
             .padding(4)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
+            if keys.recording != nil {
+                Text("Press the new shortcut · esc cancels · ⌫ removes it")
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            } else if let err = keys.errors.values.first {
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5)).foregroundStyle(.orange)
+            }
             footer
         }
         .padding(14)
@@ -240,6 +253,8 @@ struct FeatureTile: View {
     let title: String
     let detail: String
     @Binding var isOn: Bool
+    /// Mit Werkzeug: das Kürzel steht anklickbar unten rechts in der Kachel.
+    var tool: ShortcutTool? = nil
     @State private var hover = false
 
     var body: some View {
@@ -275,35 +290,34 @@ struct FeatureTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .bottomTrailing) {
+            if let tool { ShortcutField(tool: tool, compact: true).padding(8) }
+        }
         .onHover { hover = $0 }
         .help(isOn ? "Turn \(title) off" : "Turn \(title) on")
     }
 }
 
 struct ActionRow: View {
-    let symbol: String
-    let title: String
-    let key: String
+    let tool: ShortcutTool
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18)
-                Text(title).font(.system(size: 13))
-                Spacer()
-                Text(key)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.07)))
+        HStack(spacing: 6) {
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    Image(systemName: tool.symbol).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18)
+                    Text(tool.title).font(.system(size: 13))
+                    Spacer()
+                }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 8).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(hover ? 0.08 : 0)))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            ShortcutField(tool: tool, compact: true)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(hover ? 0.08 : 0)))
         .onHover { hover = $0 }
     }
 }

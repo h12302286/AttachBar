@@ -124,6 +124,8 @@ struct AnyFieldContext: Equatable {
     let textBeforeCaret: String
     /// Beschriftung des Felds ("Web address (URL)", "An:", "Suchen"), falls die App sie liefert.
     var fieldLabel: String = ""
+    /// Accessibility-Rolle des Felds (AXTextField = einzeilig, AXTextArea = Fließtext).
+    var fieldRole: String = ""
     /// Text nach dem Cursor (z. B. die zitierte Mail unter der Antwort), gekürzt.
     var textAfterCaret: String = ""
     /// Steht der Cursor am Ende des Felds?
@@ -178,6 +180,7 @@ extension FocusMonitor {
             windowTitle: window?.attribute(kAXTitleAttribute) ?? "",
             textBeforeCaret: String(before.suffix(4000)),
             fieldLabel: Self.label(of: focused),
+            fieldRole: subrole == "AXSearchField" ? "AXSearchField" : role,
             textAfterCaret: String(ns.substring(from: caret).prefix(4000)),
             caretAtEnd: caret >= ns.length - 1,
             fieldFrame: field,

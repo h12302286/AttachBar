@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import Carbon.HIToolbox
 import Combine
@@ -11,18 +12,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let indexer = ImageIndexer()
     private lazy var picker = QuickPickerController(indexer: indexer)
     private let assistant = AssistantController()
-    private var hotKey: HotKey?
-    private var inboxHotKey: HotKey?
-    private var translateHotKey: HotKey?
+    private var hotKeys: [ShortcutTool: HotKey] = [:]
     private lazy var translator = Translator(assistant: assistant)
     private var translateObserver: AnyCancellable?
-    private var rewriteHotKey: HotKey?
     private lazy var rewriter = Rewriter(assistant: assistant)
     private var rewriteObserver: AnyCancellable?
     private lazy var inbox = InboxWindowController(assistant: assistant)
+    private lazy var meetingPrep = MeetingPrepController(assistant: assistant)
+    private lazy var meetingsWindow = MeetingPrepWindowController(controller: meetingPrep)
     private var connector: ConnectorServer?
     private var connectorTools: ConnectorTools?
-    private var hotkeyObserver: AnyCancellable?
     private var iconTimer: Timer?
     private var assistantTimer: Timer?
     private var prepareTimer: Timer?
@@ -32,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Schlüssel einmal im Hintergrund laden (ein Schlüsselbund-Dialog darf die Oberfläche nicht blockieren)
         DispatchQueue.global(qos: .userInitiated).async { Keychain.warmUp(["google-api-key", "anthropic-api-key"]) }
+        if AppSettings.shared.assistantUseMail { MailIndex.shared.warm() }
+        MessageSources.warmLinkSearch()
         statusItem = StatusItemController()
         statusItem.onOpenSettings = { [weak self] in
             guard let self else { return }
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusItem.onOpenBar = { [weak self] in self?.picker.toggle() }
         statusItem.onOpenInbox = { [weak self] in self?.inbox.show() }
+        statusItem.onOpenMeetings = { [weak self] in self?.meetingsWindow.show() }
         statusItem.statusProvider = { [weak self] in self?.assistant.state.status ?? "" }
 
         // Einrichtung: beim ersten Start (oder wenn sie nie abgeschlossen wurde) und über das Menü
@@ -55,12 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SetupWindowController.shared.show()
         }
 
-        NativeHostInstaller.install()
-        ExtensionBridge.shared.onOpenPicker = { [weak self] in
-            guard let self, !self.picker.isVisible else { return }
-            self.picker.open()
-        }
-        ExtensionBridge.shared.start()
+        ChromeExtensionCleanup.run()
         indexer.start()
         assistant.isBlocked = { [weak self] in
             guard let self else { return true }
@@ -78,24 +75,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             connector?.start()
         }
 
-        // ⌥⌘M öffnet die Nachrichten-Zentrale
-        inboxHotKey = HotKey(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(optionKey | cmdKey), id: 2) { [weak self] in
-            MainActor.assumeIsolated { self?.inbox.toggle() }
-        }
+        // Kürzel je Werkzeug (frei wählbar im Menüleisten-Panel und in den Einstellungen)
+        ShortcutStore.shared.onChange = { [weak self] in self?.registerShortcuts() }
         if CommandLine.arguments.contains("--open-inbox") { inbox.show() }
-        // ⌥T übersetzt die Markierung (an- und abschaltbar ohne Neustart)
-        translateObserver = settings.$translateEnabled.removeDuplicates().sink { [weak self] on in
-            guard let self else { return }
-            self.translateHotKey = on ? HotKey(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(optionKey), id: 3) { [weak self] in
-                MainActor.assumeIsolated { self?.translator.trigger() }
-            } : nil
+        // Übersetzen und Verbessern sind an- und abschaltbar ohne Neustart
+        translateObserver = settings.$translateEnabled.removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.registerShortcuts() }
         }
-        // ⌥R formuliert die Markierung besser und prüft die Rechtschreibung
-        rewriteObserver = settings.$rewriteEnabled.removeDuplicates().sink { [weak self] on in
-            guard let self else { return }
-            self.rewriteHotKey = on ? HotKey(keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(optionKey), id: 4) { [weak self] in
-                MainActor.assumeIsolated { self?.rewriter.trigger() }
-            } : nil
+        rewriteObserver = settings.$rewriteEnabled.removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.registerShortcuts() }
         }
         if CommandLine.arguments.contains("--replies-debug") {
             // Erfundener Chat: zeigt, ob und warum das Erzeugen von Antworten scheitert
@@ -124,6 +112,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if CommandLine.arguments.contains("--picker-preview") { PickerPreviewWindow.show() }
+        // Menüleisten-Panel als Bild; mit "record" im Aufnahme-Zustand für "Meeting prep"
+        if let i = CommandLine.arguments.firstIndex(of: "--menu-snapshot"), i + 1 < CommandLine.arguments.count {
+            let out = CommandLine.arguments[i + 1]
+            let rec = CommandLine.arguments.contains("record")
+            Task { @MainActor in
+                if rec { ShortcutStore.shared.record(.meetings) }
+                let noop = {}
+                let view = MenuPanel(model: self.statusItem.model, settings: self.settings,
+                                     act: MenuActions(settings: noop, setup: noop, picker: noop, inbox: noop, meetings: noop, grant: noop, quit: noop))
+                    .background(Color(nsColor: .windowBackgroundColor))
+                let host = NSHostingView(rootView: view)
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                w.appearance = NSAppearance(named: .darkAqua)
+                w.contentView = host
+                w.orderFrontRegardless()
+                try? await Task.sleep(for: .seconds(0.8))
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
+                ShortcutStore.shared.stopRecording()
+                exit(0)
+            }
+        }
         if CommandLine.arguments.contains("--menu-preview") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.statusItem.showPanel() }
         }
@@ -157,7 +170,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 variants: [.init(label: "Shorter", text: "Quick follow-up on the proposal: have you had a chance to look? Happy to talk this week."),
                            .init(label: "More formal", text: "I wanted to follow up on the proposal. Have you had an opportunity to review it? I would be glad to arrange a call this week.")],
                 notes: ["\"did you had\" → \"did you have\"", "Added missing apostrophe", "Split the run-on sentence"]) : nil
-            rewriter.preview(text: text, rect: CGRect(x: s.midX - 250, y: s.midY + 100, width: 500, height: 36), canned: canned)
+            // --low: Markierung knapp über dem Dock, Ergebnis kommt verzögert (wie bei einer echten Anfrage)
+            let low = CommandLine.arguments.contains("--low")
+            let vf = NSScreen.main?.visibleFrame ?? s
+            let y = low ? vf.minY + (Double(ProcessInfo.processInfo.environment["PREVIEW_LOW"] ?? "") ?? 120) : s.midY + 100
+            rewriter.preview(text: text, rect: CGRect(x: s.midX - 250, y: y, width: 500, height: 36), canned: canned, delay: low)
         }
         // Diagnose: --rewrite-debug "Text" gibt die verbesserte Fassung aus und beendet sich
         if let i = CommandLine.arguments.firstIndex(of: "--rewrite-debug"), i + 1 < CommandLine.arguments.count {
@@ -247,6 +264,136 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         // Vorschau der Antwort-Auswahl und des Leuchtens (erfundene Texte, nichts wird eingesetzt)
+        if CommandLine.arguments.contains("--calendars-debug") {
+            Task { @MainActor in
+                _ = await self.assistant.calendar.requestAccess()
+                let stats = self.assistant.calendar.calendarStats(contains: "roadmap")
+                for c in self.assistant.calendar.writableCalendars() {
+                    let st = stats[c.id]
+                    print("\(c.kind) · \(c.title) · Konto: \(c.account) · next 14 days: \(st?.count ?? 0)\(st?.hit == true ? " · has Roadmap" : "")")
+                }
+                // --calendars-debug fix: Auswahl zurück auf automatisch (Uni, dann iCloud) und AttachBar-Termine umziehen
+                if CommandLine.arguments.contains("fix") {
+                    UserDefaults.standard.removeObject(forKey: "targetCalendarID")
+                    print("Before: " + self.assistant.calendar.attachBarEventsText().joined(separator: " | "))
+                    print("Changed \(self.assistant.calendar.moveAttachBarEvents()) event(s)")
+                    print("After: " + self.assistant.calendar.attachBarEventsText().joined(separator: " | "))
+                }
+                print("Default: \(self.assistant.calendar.defaultCalendarName)")
+                exit(0)
+            }
+        }
+        // Assistentin: Plan für Nachrichten zeigen, ohne etwas auszuführen
+        if let i = CommandLine.arguments.firstIndex(of: "--assistant-plan"), i + 1 < CommandLine.arguments.count {
+            let msgs = Array(CommandLine.arguments[(i + 1)...])
+            Task { @MainActor in
+                _ = await self.assistant.calendar.requestAccess()
+                guard let llm = self.assistant.makeSmartLLM() ?? self.assistant.makeLLM() else { print("no model"); exit(0) }
+                for m in msgs {
+                    let cmd = MeetingChat.command(m)
+                    print("> \(m)\n  command: \(cmd.map { "\($0)" } ?? "nil")")
+                    guard case .ask = cmd else { continue }
+                    let user = AssistantChat.user(message: m, history: [], todos: [TodoItem(text: "Deck an Ben schicken")],
+                                                  agenda: self.assistant.calendar.agenda(), waiting: [], pendingAppointments: [], memory: "")
+                    let t0 = Date()
+                    let raw = try? await llm.complete(system: AssistantChat.system, user: user, schema: AssistantChat.schema, maxTokens: 900)
+                    let plan = raw.flatMap { AssistantChat.parse($0) }
+                    print("  \(Int(Date().timeIntervalSince(t0) * 1000)) ms · reply: \(plan?.reply ?? "nil")")
+                    for a in plan?.actions ?? [] {
+                        if case .addEvent(let t, let s, let e, let l) = a {
+                            print("  action: add_event \(t) · \(s.formatted(date: .complete, time: .shortened)) to \(e.formatted(date: .omitted, time: .shortened)) \(l)")
+                        } else { print("  action: \(a)") }
+                    }
+                }
+                exit(0)
+            }
+        }
+        // Termin-Erkennung mit echten Chats und Mails testen (trägt nichts ein, sendet nichts)
+        if CommandLine.arguments.contains("--appointments-debug") {
+            Task { @MainActor in
+                _ = await self.assistant.calendar.requestAccess()
+                let snap = await self.inbox.controller.reload()
+                let ctl = AppointmentController(assistant: self.assistant)
+                ctl.dryRun = true
+                ctl.conversations = { snap.all }
+                let days = Double(ProcessInfo.processInfo.environment["AB_DAYS"] ?? "") ?? 3
+                let cands = AppointmentDetect.candidates(snap.all, days: days)
+                // Wo steht ein Video-Link oder "Google Meet"? (nur Metadaten, kein Inhalt)
+                let words = ["meet.google", "google meet", "zoom.us", "teams.microsoft", "einladung", "invitation", "calendar invite"]
+                for c in snap.all {
+                    for m in c.messages where Date().timeIntervalSince(m.date) < days * 86400 {
+                        let t = m.text.lowercased()
+                        guard let w = words.first(where: { t.contains($0) }) else { continue }
+                        let cand = cands.contains { $0.id == c.id }
+                        print("hit '\(w)' · \(c.channel.label) · \(c.name) · \(m.date.formatted(date: .abbreviated, time: .shortened)) · fromMe \(m.isFromMe) · \(m.text.count) chars · time \(AppointmentDetect.mentionsTime(m.text)) · day \(AppointmentDetect.mentionsDay(m.text)) · candidate \(cand)")
+                    }
+                }
+                let tomorrow = Calendar.current.startOfDay(for: Date().addingTimeInterval(86400))
+                for e in self.assistant.calendar.meetings(from: tomorrow, to: tomorrow.addingTimeInterval(86400)) {
+                    print("calendar tomorrow: \(e.start.formatted(date: .omitted, time: .shortened)) · \(e.calendar) · link \(e.joinLink != nil)")
+                }
+                print("Conversations: \(snap.all.count) · candidates: \(cands.count) (\(cands.map(\.channel.label).joined(separator: ", ")))")
+                let t0 = Date()
+                let found = await ctl.scan(force: true, now: Date(), days: days, max: 12)
+                print("Found \(found.count) in \(Int(Date().timeIntervalSince(t0))) s" + (ctl.lastError.map { " · error: \($0)" } ?? ""))
+                for a in found { print("- \(a.whenText) · \(a.title) · \(a.channel.label)" + (a.location.isEmpty ? "" : " · \(a.location)")) }
+                exit(0)
+            }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--appointment-snapshot"), i + 1 < CommandLine.arguments.count {
+            let out = CommandLine.arguments[i + 1]
+            Task { @MainActor in
+                let start = Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: Date().addingTimeInterval(2 * 86400))!
+                let a = AppointmentSuggestion(conversationID: "x", channel: .whatsapp, who: "Lena", title: "Kaffee mit Lena",
+                                              start: start, end: start.addingTimeInterval(3600), location: "Café Prückel",
+                                              quote: "Perfekt, Donnerstag 14 Uhr im Prückel, bis dann!")
+                let host = NSHostingView(rootView: AppointmentCard(item: a, calendarName: "Kalender", add: {}, dismiss: {})
+                    .frame(width: 310).padding(10).background(Color(nsColor: .windowBackgroundColor)))
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                w.appearance = NSAppearance(named: .darkAqua)
+                w.contentView = host
+                w.orderFrontRegardless()
+                try? await Task.sleep(for: .seconds(0.8))
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
+                exit(0)
+            }
+        }
+        // Antwortkarte als Bild: --card-snapshot <png> mail|chat
+        if let i = CommandLine.arguments.firstIndex(of: "--card-snapshot"), i + 1 < CommandLine.arguments.count {
+            let out = CommandLine.arguments[i + 1]
+            let mail = CommandLine.arguments.contains("mail")
+            Task { @MainActor in
+                let m = ReplyOptionsModel()
+                m.mail = mail
+                m.width = 520
+                m.appeared = true
+                m.name = mail ? "Petra Keller" : "Lena"
+                m.items = mail
+                    ? [.init(label: "Ja und danke", text: "vielen Dank für Ihre Rückmeldung. Die Anonymisierung über Interviewkürzel passt gut, so mache ich es.\n\nIch melde mich nach den nächsten Interviews wieder.\n\nLiebe Grüße\nAlex Berger"),
+                       .init(label: "Rückfrage", text: "danke für die schnelle Antwort. Darf ich die Transkripte dann auch nur anonymisiert im Anhang beilegen?"),
+                       .init(label: "Termin", text: "gerne bespreche ich das kurz in Ihrer Sprechstunde, passt Ihnen Donnerstag?")]
+                    : [.init(label: "Celebrate", text: "glückwunsch du maschine 🎉 wie lief statistik?"),
+                       .init(label: "Ask how", text: "und wie lief die klausur? erzähl!"),
+                       .init(label: "Plan", text: "heute abend wird gefeiert, ich lad dich ein")]
+                let host = NSHostingView(rootView: ReplyOptionsView(model: m))
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                w.appearance = NSAppearance(named: .darkAqua)
+                w.backgroundColor = NSColor(white: 0.12, alpha: 1)
+                w.contentView = host
+                w.orderFrontRegardless()
+                try? await Task.sleep(for: .seconds(1))
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
+                exit(0)
+            }
+        }
         if CommandLine.arguments.contains("--options-preview") {
             let ui = ReplyOptionsController(), glow = GlowOverlay()
             previewKeep = [ui, glow]
@@ -262,6 +409,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                      .init(label: "Plan", text: "heute abend wird gefeiert, ich lad dich ein")],
                     name: "Lena", field: field, caret: nil)
             Task { @MainActor in
+                if CommandLine.arguments.contains("--mouse-selftest") {
+                    try? await Task.sleep(for: .seconds(1))
+                    let r = await ui.selfTestMouse()
+                    print("Mouse: hovered \(r.hovered.map(String.init) ?? "nil") · double-click picked \(r.picked.map(String.init) ?? "nil")")
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--drag-selftest") {
                     try? await Task.sleep(for: .seconds(1))
                     let moved = ui.selfTestDrag(dx: -200, dy: 120)
@@ -274,6 +427,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try? await Task.sleep(for: .seconds(3)); ui.hide(); glow.flash(around: field)
             }
         }
+        // Apple Intelligence testen (erfundene Texte): Satzende, drei Chat-Antworten, Frage-Check
+        if CommandLine.arguments.contains("--apple-debug") {
+            Task { @MainActor in
+                print("Apple Intelligence available: \(AppleIntelligence.isAvailable)")
+                guard let llm = AppleIntelligence.make() else { exit(0) }
+                for text in ["Hey Lena, wollen wir morgen nach der Vorlesung ", "Ich schick dir das Deck bis ",
+                             "Danke für das Gespräch heute, ich ", "Thanks for the intro, I'd love to "] {
+                    let t0 = Date()
+                    let u = CompletionPrompt.user(text: text, app: "WhatsApp", window: "Lena", context: [])
+                    let r1 = try? await llm.complete(system: CompletionPrompt.system, user: u, schema: LLMSchemas.completion, maxTokens: 80)
+                    print("Completion (\(Int(Date().timeIntervalSince(t0) * 1000)) ms): \(text)| \(CompletionPrompt.parse(r1 ?? "", after: text) ?? "nil")")
+                }
+                for (who, msg) in [("Lena", "Ich hab die Statistik-Klausur bestanden!! 🎉"),
+                                   ("Tom", "Hast du morgen um 15 Uhr Zeit für einen kurzen Call wegen dem Pitchdeck?"),
+                                   ("Sarah", "Hey, sorry, I can't make it to dinner tonight, my flight got delayed 😩")] {
+                    let t0 = Date()
+                    let c = Conversation(channel: .whatsapp, chatID: "x", name: who, isGroup: false, handle: "",
+                                         messages: [.init(id: "1", sender: who, text: msg, date: Date().addingTimeInterval(-300), isFromMe: false)])
+                    let u2 = InboxPrompt.user(c, tone: ToneProfile(), myName: "Alex", agenda: "", availability: "", memory: "")
+                    let r2 = try? await llm.complete(system: InboxPrompt.system, user: u2, schema: InboxPrompt.schema, maxTokens: 500)
+                    let s2 = InboxPrompt.parse(r2 ?? "")
+                    print("Replies to \(who) (\(Int(Date().timeIntervalSince(t0) * 1000)) ms, prompt \(u2.count) chars): \(s2.count)")
+                    for x in s2 { print("  [\(x.label)] \(x.text)") }
+                }
+                exit(0)
+            }
+        }
+        // Meetings-Fenster als Bild (zum Prüfen des Designs)
+        if let i = CommandLine.arguments.firstIndex(of: "--meetings-preview"), i + 1 < CommandLine.arguments.count {
+            let out = CommandLine.arguments[i + 1]
+            Task { @MainActor in
+                _ = await self.assistant.calendar.requestAccess()
+                self.meetingsWindow.show()
+                let pick = CommandLine.arguments.dropFirst(i + 2).first ?? ""
+                if pick == "new" { self.meetingPrep.composing = true }
+                else if let m = self.meetingPrep.meetings.first(where: { pick.isEmpty ? true : $0.title.lowercased().contains(pick) }) {
+                    self.meetingPrep.selection = m.id
+                }
+                try? await Task.sleep(for: .seconds(1.5))
+                if let v = NSApp.windows.first(where: { $0.title == "Meetings" })?.contentView,
+                   let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
+                print("saved")
+                exit(0)
+            }
+        }
+        // Meeting-Vorbereitung testen: Termine der nächsten Tage auflisten; mit Suchwort einen vorbereiten
+        if let i = CommandLine.arguments.firstIndex(of: "--meeting-debug") {
+            let word = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1].lowercased() : ""
+            Task { @MainActor in
+                _ = await self.assistant.calendar.requestAccess()
+                await self.inbox.controller.reload()
+                self.meetingPrep.refresh()
+                let all = self.assistant.calendar.meetings(from: Date(), to: Date().addingTimeInterval(3 * 86400))
+                print("Calendar events next 3 days: \(all.count), worth preparing: \(self.meetingPrep.meetings.filter { $0.start < Date().addingTimeInterval(3 * 86400) }.count)")
+                for m in self.meetingPrep.meetings where m.start < Date().addingTimeInterval(3 * 86400) {
+                    print("  \(m.start.formatted(date: .abbreviated, time: .shortened)) · \(m.title) · \(m.attendees.count) attendees · \(m.calendar)")
+                }
+                if !word.isEmpty, let m = self.meetingPrep.meetings.first(where: { $0.title.lowercased().contains(word) }) {
+                    let t0 = Date()
+                    let b = await self.meetingPrep.prepare(m)
+                    print("Prepared in \(Int(Date().timeIntervalSince(t0))) s: \(b != nil) \(self.meetingPrep.error ?? "") · \(self.meetingPrep.lastCounts)")
+                    if let b, i + 2 < CommandLine.arguments.count {
+                        try? b.plainText(for: m).appending("\n\nQuellen: " + b.sources.joined(separator: "; "))
+                            .write(toFile: CommandLine.arguments[i + 2], atomically: true, encoding: .utf8)
+                    }
+                }
+                exit(0)
+            }
+        }
+        // Frage-Check: Karte als Bilder (Suchen, Antwort) und ein Lauf über die echten Daten (nur Zählungen)
+        if let i = CommandLine.arguments.firstIndex(of: "--question-preview"), i + 1 < CommandLine.arguments.count {
+            let out = CommandLine.arguments[i + 1]
+            let ui = assistant.questionUI
+            let s = NSScreen.main?.frame ?? .zero
+            let field = CGRect(x: s.midX - 380, y: s.minY + 160, width: 760, height: 36)
+            ui.showSearching(question: "Kannst du mir den Link zum Pitchdeck schicken?",
+                             steps: [.init(id: "chats", label: "Chats and mails", symbol: "bubble.left.and.bubble.right"),
+                                     .init(id: "links", label: "Saved links and memory", symbol: "link"),
+                                     .init(id: "files", label: "Files", symbol: "doc.text.magnifyingglass"),
+                                     .init(id: "think", label: "Does it answer the question?", symbol: "sparkles")],
+                             pid: 0, field: field, caret: nil)
+            Task { @MainActor in
+                @MainActor func save(_ name: String) {
+                    if let img = ui.snapshot(), let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                       let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: out + "-" + name + ".png"))
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+                ui.step("chats", found: 2); ui.step("links", found: 1)
+                try? await Task.sleep(for: .milliseconds(500))
+                save("searching")
+                ui.step("files", found: 0); ui.step("think", found: 1)
+                ui.showAnswer(.init(text: "https://docsend.com/view/demo-deck", note: "Lena sent it in the Team chat on Dec 3.",
+                                    source: "Chat · Team", open: URL(string: "https://docsend.com/view/demo-deck")),
+                              field: field, caret: nil)
+                try? await Task.sleep(for: .milliseconds(700))
+                save("answer")
+                print("Question preview saved")
+                exit(0)
+            }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--question-debug"), i + 1 < CommandLine.arguments.count {
+            let q = CommandLine.arguments[i + 1]
+            Task { @MainActor in
+                await self.inbox.controller.reload()
+                print("Detected as info question: \(QuestionCheck.question(in: q) != nil)")
+                print("Conversations loaded: \(self.inbox.controller.allConversations.count)")
+                guard let llm = self.assistant.makeSmartLLM() ?? self.assistant.makeLLM() else { print("No model"); exit(0) }
+                let t0 = Date()
+                let a = await self.assistant.answerQuestion(q, screen: "", app: "WhatsApp", llm: llm) { id, n in print("  step \(id): \(n)") }
+                // Kalenderantworten sind keine Nachrichteninhalte: zur Kontrolle ausgeben
+                if let a, a.source.hasPrefix("Calendar") { print("Calendar answer: \(a.text) · \(a.note)") }
+                print("Answered: \(a != nil) · source kind: \(a?.source.split(separator: "·").first.map(String.init) ?? "-") · open: \(a?.open != nil) · \(Int(Date().timeIntervalSince(t0) * 1000)) ms · \(self.assistant.questionDebug)")
+                exit(0)
+            }
+        }
         // Kurz nach dem Start einmal laden: so kennt AttachBar die eigenen Signatur-Links (LinkedIn …) auch für
         // Link-Felder in anderen Apps, ohne dass die Nachrichten-Zentrale offen war.
         Task { @MainActor [weak self] in
@@ -282,6 +555,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self.settings.prepareReplies { self.inbox.controller.prepareInBackground() } else { self.inbox.controller.refresh() }
         }
         // Antworten auf neue Mails im Hintergrund vorbereiten (alle 3 Minuten nachsehen, je Mail nur einmal schreiben)
+        assistant.inboxConversations = { [weak self] in self?.inbox.controller.allConversations ?? [] }
+        meetingPrep.conversations = { [weak self] in self?.inbox.controller.allConversations ?? [] }
+        meetingPrep.waiting = { [weak self] in self?.inbox.controller.conversations ?? [] }
+        meetingPrep.drafts = { [weak self] c in await self?.inbox.controller.drafts(for: c) }
+        let appointments = inbox.controller.appointments
+        appointments.conversations = { [weak self] in self?.inbox.controller.allConversations ?? [] }
+        meetingPrep.appointments = appointments
+        appointments.onNew = { [weak self] found in self?.meetingPrep.notifyAppointments(found) }
+        // Meeting-Assistentin (Chat mit sich selbst) nur in der einen echten Instanz
+        if !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) { meetingPrep.start(); appointments.start() }
         assistant.chatPeek = { [weak self] screen, window in
             await self?.inbox.controller.chatPeek(screen: screen, window: window)
         }
@@ -299,15 +582,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.inbox.controller.prepareInBackground() }
         }
 
-        hotkeyObserver = settings.$pickerHotkey.removeDuplicates().sink { [weak self] id in
-            self?.registerHotKey(HotKeyPreset.find(id))
-        }
+        registerShortcuts()
 
-        // Vervollständigen braucht kurze Reaktionszeit: eigener, schnellerer Takt.
-        assistantTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.assistant.poll() }
+        // Vervollständigen braucht kurze Reaktionszeit: eigener, schnellerer Takt. Nur in genau einer Instanz:
+        // Diagnose- und Vorschauläufe (Argumente mit "--") schreiben nie mit, und eine zweite normale Instanz
+        // wartet kurz (die alte beendet sich vielleicht gerade) und beendet sich sonst selbst. Sonst stünden zwei
+        // Vorschläge übereinander im Feld.
+        if !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) {
+            Task { @MainActor [weak self] in
+                for _ in 0..<20 {
+                    if InstanceLock.acquire() {
+                        self?.assistantTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+                            MainActor.assumeIsolated { self?.assistant.poll() }
+                        }
+                        self?.assistantTimer?.tolerance = 0.02
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                NSApp.terminate(nil)
+            }
         }
-        assistantTimer?.tolerance = 0.02
         // Icon aktualisieren, sobald das Recht erteilt wurde (ohne Neustart).
         iconTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.statusItem.updateIcon() }
@@ -319,15 +614,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Schnellauswahl auf das gewählte Kürzel legen (altes Kürzel wird vorher freigegeben).
-    private func registerHotKey(_ preset: HotKeyPreset) {
-        hotKey = nil
-        hotKey = HotKey(keyCode: preset.keyCode, modifiers: preset.modifiers) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.picker.toggle()
+    /// Alle Werkzeug-Kürzel neu registrieren. Während ein Kürzel aufgenommen wird, sind alle aus.
+    private func registerShortcuts() {
+        let store = ShortcutStore.shared
+        hotKeys.removeAll()   // zuerst freigeben, sonst schlägt dasselbe Kürzel beim Neuanmelden fehl
+        guard store.recording == nil, !CommandLine.arguments.contains(where: { $0.hasSuffix("-preview") || $0.hasSuffix("-snapshot") }) else { return }
+        for tool in ShortcutTool.allCases {
+            if tool == .translate, !settings.translateEnabled { continue }
+            if tool == .rewrite, !settings.rewriteEnabled { continue }
+            guard let s = store.keys[tool] else { continue }
+            if let hk = HotKey(keyCode: s.keyCode, modifiers: s.mods, id: tool.hotKeyID, action: { [weak self] in
+                MainActor.assumeIsolated { self?.runTool(tool) }
+            }) {
+                hotKeys[tool] = hk
+                store.errors[tool] = nil
+            } else {
+                store.errors[tool] = "\(s.label) is already used by another app. Click to pick another."
             }
         }
-        settings.hotkeyError = hotKey == nil ? "\(preset.label) is already in use by another app." : nil
-        statusItem.pickerShortcut = preset.label
+        statusItem.pickerShortcut = store.label(.picker)
+    }
+
+    private func runTool(_ tool: ShortcutTool) {
+        switch tool {
+        case .inbox: inbox.toggle()
+        case .meetings: meetingsWindow.toggle()
+        case .picker: picker.toggle()
+        case .translate: translator.trigger()
+        case .rewrite: rewriter.trigger()
+        }
+    }
+}
+
+
+/// Sperrdatei: nur die Instanz, die sie hält, schlägt beim Tippen etwas vor. Das System gibt sie frei,
+/// sobald der Prozess endet (auch bei einem Absturz).
+enum InstanceLock {
+    nonisolated(unsafe) private static var fd: Int32 = -1
+    static func acquire() -> Bool {
+        if fd >= 0 { return true }
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("AttachBar")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = open(dir.appendingPathComponent("assistant.lock").path, O_CREAT | O_RDWR, 0o644)
+        guard f >= 0 else { return true }   // ohne Sperrdatei lieber laufen als gar nicht
+        guard flock(f, LOCK_EX | LOCK_NB) == 0 else { close(f); return false }
+        fd = f
+        return true
     }
 }

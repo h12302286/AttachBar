@@ -50,13 +50,22 @@ final class Rewriter {
     }
 
     /// Vorschau ohne echte Markierung (Diagnose).
-    func preview(text: String, rect: CGRect, canned: RewriteResult? = nil) {
-        if let canned { cache[text] = canned }
+    /// Mit `delay` kommt das Ergebnis wie bei einer echten Anfrage erst nach dem Zeigen (prüft das Nachwachsen).
+    func preview(text: String, rect: CGRect, canned: RewriteResult? = nil, delay: Bool = false) {
+        if let canned, !delay { cache[text] = canned }
         show(Translator.Selection(text: text, context: "", rect: rect, editable: true, app: "Preview"))
+        if let canned, delay {
+            task?.cancel()
+            task = Task {
+                try? await Task.sleep(for: .milliseconds(1200))
+                set(canned)
+            }
+        }
     }
 
     private func show(_ sel: Translator.Selection) {
         selection = sel
+        placement.anchor = sel.rect ?? CGRect(origin: NSEvent.mouseLocation, size: .zero)
         model.reset(text: sel.text, editable: sel.editable)
         keys.allowed = Self.baseKeys
         layout()
@@ -158,22 +167,11 @@ final class Rewriter {
         ].compactMap { $0 }
     }
 
+    private lazy var placement = AnchoredPanel(panel)
+
+    /// An die Markierung setzen und im sichtbaren Bereich halten, auch wenn die Karte danach noch wächst.
     private func layout() {
-        guard let view = panel.contentView else { return }
-        let size = view.fittingSize
-        let anchor = selection?.rect ?? CGRect(origin: NSEvent.mouseLocation, size: .zero)
-        var origin = NSPoint(x: anchor.minX - 14, y: anchor.minY - size.height + 6)   // unter der Markierung
-        let screen = NSScreen.screens.first { $0.frame.contains(anchor.origin) } ?? NSScreen.main
-        if let s = screen?.visibleFrame {
-            if origin.y < s.minY + 4 { origin.y = anchor.maxY - 6 }                   // sonst darüber
-            if origin.y + size.height > s.maxY - 4 {                                   // passt beides nicht: rechts daneben
-                origin = NSPoint(x: anchor.maxX + 4, y: s.maxY - size.height - 4)
-                if origin.x + size.width > s.maxX - 4 { origin.x = s.maxX - size.width - 4 }
-            }
-            origin.x = min(max(s.minX + 4, origin.x), s.maxX - size.width - 4)
-            origin.y = min(max(s.minY + 4, origin.y), s.maxY - size.height - 4)
-        }
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        placement.place()
     }
 }
 

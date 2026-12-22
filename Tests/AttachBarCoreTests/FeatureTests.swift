@@ -125,57 +125,6 @@ import UniformTypeIdentifiers
         #expect(AcceptFilter.types(from: "*/*").isEmpty)
     }
 
-    @Test func framingRoundTrip() {
-        let msg = Data(#"{"type":"ping"}"#.utf8)
-        let framed = NativeMessaging.frame(msg)
-        #expect(framed.count == msg.count + 4)
-        #expect(NativeMessaging.unframe(framed)?.message == msg)
-        #expect(NativeMessaging.unframe(framed.prefix(6)) == nil)
-    }
-
-    @Test func tokens() {
-        let t = FileToken(secret: Data(repeating: 7, count: 32))
-        let sig = t.sign("/Users/x/a.png")
-        #expect(t.verify("/Users/x/a.png", token: sig))
-        #expect(!t.verify("/etc/passwd", token: sig))
-        #expect(!FileToken(secret: Data(repeating: 8, count: 32)).verify("/Users/x/a.png", token: sig))
-    }
-
-    @Test func suggestAndReadChunks() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ab-host-\(UUID())")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let big = Data((0..<(NativeMessaging.chunkSize + 100)).map { UInt8($0 % 251) })
-        try big.write(to: dir.appendingPathComponent("vertrag.pdf"))
-        try Data("x".utf8).write(to: dir.appendingPathComponent("bild.png"))
-
-        var rules = RulesConfig.defaults
-        rules.spotlight.enabled = false
-        rules.alwaysIncludeLatestScreenshot = false
-        let tokens = FileToken(secret: Data(repeating: 1, count: 32))
-        let h = NativeHostHandler(rules: rules, folders: FolderSet(screenshots: dir, downloads: dir, pinned: nil),
-                                  index: [:], tokens: tokens, thumbnail: { _ in nil })
-
-        // Upload-Vorschläge sind aus: leere Liste, auch wenn eine passende Datei da ist
-        let r = h.handle(HostRequest(type: "suggest", accept: "application/pdf", context: "Vertrag hochladen"))
-        #expect(r.ok)
-        #expect(r.candidates == [])
-        let path = dir.appendingPathComponent("vertrag.pdf").path
-        let c = (path: path, token: tokens.sign(path))
-
-        var collected = Data()
-        var offset = 0
-        while true {
-            let part = h.handle(HostRequest(type: "read", path: c.path, token: c.token, offset: offset))
-            #expect(part.ok)
-            let d = try #require(part.data.flatMap { Data(base64Encoded: $0) })
-            collected.append(d)
-            offset += d.count
-            if part.done == true { break }
-        }
-        #expect(collected == big)
-        #expect(!h.handle(HostRequest(type: "read", path: "/etc/hosts", token: c.token)).ok)
-    }
 }
 
 @Test func junkFilesAreSkipped() throws {

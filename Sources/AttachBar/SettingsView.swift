@@ -46,10 +46,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "Startup, pause and the permissions AttachBar needs."
         case .model: "Which AI writes your suggestions, and what is sent to it."
         case .writing: "Completion while you type and reply suggestions in chats."
-        case .shortcuts: "Quick picker, ⌥T translate and ⌥R improve."
+        case .shortcuts: "Your own shortcut for every tool."
         case .knowledge: "What AttachBar may look at to make suggestions fit."
         case .memory: "What is remembered on this Mac, and for how long."
-        case .connections: "Claude app, Microsoft 365 mail and the Chrome extension."
+        case .connections: "Claude app and Microsoft 365 mail."
         case .files: "Image analysis, folders and keywords for the quick picker."
         }
     }
@@ -73,6 +73,7 @@ final class SettingsNavigation: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject var settings = AppSettings.shared
+    @ObservedObject var keys = ShortcutStore.shared
     @ObservedObject var indexer: ImageIndexer
     let assistant: AssistantController
     @ObservedObject var assistantState: AssistantState
@@ -84,13 +85,11 @@ struct SettingsView: View {
     @State private var apiKeyDraft = ""
     @State private var hasAPIKey = AppSettings.shared.claudeAPIKey != nil
     @State private var spotlight = AppSettings.shared.spotlightEnabled
-    @State private var hostBrowsers: [String] = []
     @State private var keywordDrafts: [String: String] = [:]
     @State private var saveMessage: String?
     @State private var launchAtLogin = AppSettings.shared.launchAtLogin
     @State private var trusted = Permissions.isTrusted
     @State private var diskAccess = false
-    @State private var bridgeCount = ExtensionBridge.shared.connectedBrowserPids.count
 
     private func openPrivacy(_ anchor: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
@@ -128,7 +127,6 @@ struct SettingsView: View {
         }
         .frame(minWidth: 780, idealWidth: 780, minHeight: 560, idealHeight: 620)
         .onAppear {
-            hostBrowsers = NativeHostInstaller.install()
             assistantState.refreshAccess(calendar: assistant.calendar, contacts: assistant.contacts)
             refreshPermissions()
             // Schlüssel werden beim Start im Hintergrund geladen: Stand beim Öffnen neu lesen
@@ -141,7 +139,6 @@ struct SettingsView: View {
     private func refreshPermissions() {
         trusted = Permissions.isTrusted
         diskAccess = MessageSources.access(MessageSources.iMessageDB) == .ok || MessageSources.access(MessageSources.whatsAppDB) == .ok
-        bridgeCount = ExtensionBridge.shared.connectedBrowserPids.count
     }
 
     @ViewBuilder private func page(_ page: SettingsPage) -> some View {
@@ -210,6 +207,7 @@ struct SettingsView: View {
     @ViewBuilder private var modelPage: some View {
         Section {
             Picker("Write with", selection: $settings.assistantProvider) {
+                Text("Apple Intelligence (free, on this Mac)").tag("apple")
                 Text("Google Gemini (AI Studio)").tag("gemini")
                 Text("Google Cloud Vertex AI").tag("vertex")
                 Text("Anthropic Claude").tag("claude")
@@ -232,10 +230,17 @@ struct SettingsView: View {
                          delete: { settings.claudeAPIKey = nil; assistant.resetProvider() })
                 TextField("Model", text: $settings.claudeModel)
             }
+            if settings.assistantProvider == "apple" {
+                caption(AppleIntelligence.isAvailable
+                        ? "Runs on your Mac with Apple's own model: free, no key, nothing leaves the Mac. Gemini or Claude write better replies if you add a key later."
+                        : "Apple Intelligence isn't ready on this Mac. Turn it on in System Settings → Apple Intelligence & Siri, or choose Gemini (free tier).")
+            } else if settings.assistantProvider != "local" {
+                caption("Without a key, AttachBar falls back to Apple Intelligence on this Mac.")
+            }
             Toggle("Stronger model for replies and tricky sentences (uses a bit more credit)", isOn: $settings.assistantSmart)
             LabeledContent("Status", value: assistantState.status)
         }
-        if settings.assistantProvider != "local" {
+        if settings.assistantProvider != "local" && settings.assistantProvider != "apple" {
             Section("What gets sent") {
                 caption("The last sentences before the cursor, the visible text of the current window, and matching context lines (events, reminders, contacts, files, mail, recently viewed windows). Nothing is stored on disk.")
             }
@@ -257,23 +262,39 @@ struct SettingsView: View {
         Section("Replies") {
             Toggle("Suggest three replies when a chat message arrives and the field is empty", isOn: $settings.assistantReplies)
             caption("↑↓ to choose, ↩ or ⇥ to insert, esc to dismiss. After esc the card stays closed in that chat until you press ⇥ in the empty field.")
+            Toggle("Before you ask a question in a chat, check whether the answer is already on your Mac", isOn: $settings.questionCheck)
+            caption("Only real questions for information (a link, a file, a date, a number), not small talk. Searches chats, mails, saved links, memory and files.")
+            Toggle("Spot appointments you agreed on in chats and mails and suggest them for your calendar", isOn: $settings.appointmentDetect)
+            TargetCalendarPicker(calendar: assistant.calendar)
+            caption("Nothing is added without your OK: confirm in the Message Center or reply “ja” to your WhatsApp assistant.")
             Toggle("Prepare replies to new mails in the background", isOn: $settings.prepareReplies)
             caption("Replying in Outlook or Mail then starts with a draft in your tone.")
         }
     }
 
     @ViewBuilder private var shortcutsPage: some View {
-        Section("Quick picker") {
-            Picker("Shortcut", selection: $settings.pickerHotkey) {
-                ForEach(HotKeyPreset.all) { Text($0.label).tag($0.id) }
+        Section("Shortcuts") {
+            ForEach(ShortcutTool.allCases) { tool in
+                LabeledContent {
+                    ShortcutField(tool: tool)
+                } label: {
+                    Label(tool.title, systemImage: tool.symbol)
+                }
+                if let err = keys.errors[tool] {
+                    Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+                }
             }
-            if let err = settings.hotkeyError {
-                Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+            HStack {
+                caption("Click a shortcut, then press the new keys. esc cancels, ⌫ removes it.")
+                Spacer()
+                Button("Reset") { keys.resetAll() }.controlSize(.small)
             }
-            caption("Opens a search window in any app. ↩ inserts the file: in the Open dialog, on web pages via the Chrome extension, otherwise by pasting (⌘V).")
         }
-        Section("Translate · ⌥T") {
-            Toggle("Translate selected text with ⌥T", isOn: $settings.translateEnabled)
+        Section("Quick picker") {
+            caption("Opens a search window in any app. ↩ inserts the file: in the Open dialog, otherwise by pasting (⌘V).")
+        }
+        Section("Translate") {
+            Toggle("Translate selected text with the shortcut", isOn: $settings.translateEnabled)
             Picker("Translate into", selection: $settings.translateTarget) {
                 Text("Automatic (your system language)").tag("auto")
                 ForEach(["de", "en", "fr", "es", "it", "nl", "pt", "pl", "tr", "sv"], id: \.self) { code in
@@ -282,8 +303,8 @@ struct SettingsView: View {
             }
             caption("Best translation in context, alternatives, synonyms and meaning. ⇥ replaces the selection in text fields (otherwise copies), ⌥1 to ⌥3 takes an alternative. Text already in your language is translated into English.")
         }
-        Section("Improve writing · ⌥R") {
-            Toggle("Improve selected text with ⌥R", isOn: $settings.rewriteEnabled)
+        Section("Improve writing") {
+            Toggle("Improve selected text with the shortcut", isOn: $settings.rewriteEnabled)
             caption("Better wording, spelling and grammar fixed, in the same language and tone. Changes are highlighted. ↑↓ to choose, ↩ or ⇥ replaces the selection, ⌥1 only fixes mistakes, ⌥2 and ⌥3 are a shorter version and one in another tone.")
         }
         Section("Always available") {
@@ -331,19 +352,6 @@ struct SettingsView: View {
     @ViewBuilder private var connectionsPage: some View {
         Section("Claude app") { ClaudeConnectorRow() }
         Section("Mail (Microsoft 365)") { MailAccountsRow() }
-        Section("Chrome extension") {
-            caption("Inserts files from the quick picker directly into upload fields on web pages. In Open dialogs, the quick picker selects the file itself.")
-            LabeledContent("Registered with", value: hostBrowsers.isEmpty ? "no Chromium browser found" : hostBrowsers.joined(separator: ", "))
-            LabeledContent("Active connections", value: bridgeCount == 0 ? "none (is the extension loaded?)" : "\(bridgeCount) \(bridgeCount == 1 ? "browser" : "browsers")")
-            HStack {
-                Button("Show extension folder") {
-                    NativeHostInstaller.copyExtension()
-                    NSWorkspace.shared.activateFileViewerSelecting([NativeHostInstaller.extensionFolder])
-                }
-                Button("Register again") { hostBrowsers = NativeHostInstaller.install() }
-            }
-            caption("One-time setup: in Chrome, open chrome://extensions, turn on Developer mode, click \"Load unpacked\" and choose this folder.")
-        }
     }
 
     @ViewBuilder private var filesPage: some View {
@@ -483,7 +491,7 @@ final class SettingsWindowController {
         if window == nil {
             let host = NSHostingController(rootView: SettingsView(indexer: indexer, assistant: assistant,
                                                                   assistantState: assistant.state, nav: nav))
-            let w = NSWindow(contentViewController: host)
+            let w = EscClosingWindow(contentViewController: host)
             w.title = "AttachBar Settings"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.toolbarStyle = .unified
@@ -618,5 +626,24 @@ struct MailAccountsRow: View {
         }
         Text("Reads the Focused Inbox and Sent Items from the last few days. Only what you send from the Message Center is sent. You stay signed in until you sign out.")
             .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
+/// Kalender, in den AttachBar Termine einträgt (erkannte Termine, WhatsApp-Assistentin).
+struct TargetCalendarPicker: View {
+    let calendar: CalendarSource
+    @AppStorage("targetCalendarID") private var target = ""
+
+    var body: some View {
+        let list = calendar.writableCalendars().filter { c in
+            !["birthdays", "geburtstage", "holidays", "feiertage"].contains { c.title.lowercased().contains($0) }
+        }
+        Picker("Add appointments to", selection: $target) {
+            Text("Automatic: university account, else iCloud").tag("")
+            ForEach(list, id: \.id) { c in
+                Text(c.kind == "Exchange" ? "\(c.title) · Outlook (\(c.account))" : "\(c.title) · \(c.account == "Default" ? "On my Mac" : c.account)").tag(c.id)
+            }
+        }
+        .onChange(of: target) { _, _ in _ = calendar.moveAttachBarEvents() }
     }
 }

@@ -67,7 +67,6 @@ final class QuickPickerController: NSObject, NSWindowDelegate {
         target = front.map { Target(pid: $0.processIdentifier, appName: $0.localizedName ?? "app", dialog: dialog) }
         var targetText = "Insert into: \(target?.appName ?? "active app")"
         if dialog != nil { targetText += " (Open dialog)" }
-        else if let t = target, ExtensionBridge.shared.isConnected(browserPid: t.pid) { targetText += " (web page)" }
         model.target = targetText
         if !trusted { model.target = "Accessibility permission missing: cannot insert" }
 
@@ -198,19 +197,7 @@ final class QuickPickerController: NSObject, NSWindowDelegate {
                 await OpenDialogFiller.select(urls, in: d)
                 return
             }
-            var rest = urls
-            if let pid = t?.pid, ExtensionBridge.shared.isConnected(browserPid: pid) {
-                rest = []
-                for u in urls {
-                    let r = await ExtensionBridge.shared.insert(u, browserPid: pid)
-                    if !r.ok {
-                        NSLog("AttachBar: Einsetzen über Erweiterung fehlgeschlagen (\(r.error ?? "?")), nutze ⌘V")
-                        rest.append(u)
-                    }
-                }
-                if rest.isEmpty { return }
-            }
-            Paster.paste(rest, imageAsData: settings.pasteImagesAsData)
+            Paster.paste(urls, imageAsData: settings.pasteImagesAsData)
         }
     }
 

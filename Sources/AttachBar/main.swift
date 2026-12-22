@@ -10,10 +10,38 @@ if CommandLine.arguments.contains("--demo-video") { DemoVideo.run() }
 // Claude-Connector: die Claude-App startet "AttachBar --mcp" (MCP über stdin/stdout, sonst keine Ausgabe).
 if CommandLine.arguments.contains("--mcp") { MCPBridge.run() }
 
-// Chrome startet dasselbe Binary als Native-Messaging-Host und übergibt die Herkunft der Erweiterung.
+// Die Chrome-Erweiterung gibt es nicht mehr. Startet eine alte Registrierung uns noch, sofort beenden.
 if CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("chrome-extension://") })
     || CommandLine.arguments.contains("--native-host") {
-    NativeHostMain.run()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--wa-pin-probe") {
+    Task { @MainActor in
+        await MessageSender.pinProbe(number: UserDefaults.standard.string(forKey: "meetingChatNumber") ?? "")
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+
+// Diagnose: AttachBar --wa-header-probe zeigt die Kopfzeile des gerade offenen WhatsApp-Chats (nur die obersten
+// 70 Punkte: Chatname, Mitglieder, Status; keine Nachrichten). Nichts wird angeklickt oder gesendet.
+if CommandLine.arguments.contains("--wa-header-probe") {
+    MainActor.assumeIsolated { MessageSender.headerProbe() }
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--wa-self-probe") {
+    Task { @MainActor in
+        await MessageSender.selfProbe(number: UserDefaults.standard.string(forKey: "meetingChatNumber") ?? "")
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+
+// Diagnose: AttachBar --link-debug "Text" zeigt Suchbegriffe, Mail-Treffer (Anzahl) und die Links darin (nur Links).
+if let i = CommandLine.arguments.firstIndex(of: "--link-debug"), i + 1 < CommandLine.arguments.count {
+    LinkDebug.run(CommandLine.arguments[i + 1])
 }
 
 // Diagnose: AttachBar --assistant-debug "Text" zeigt, welche Fundstellen der Assistent lokal findet (ohne Netz).
@@ -77,6 +105,21 @@ if let i = CommandLine.arguments.firstIndex(of: "--folder-debug"), i + 1 < Comma
 }
 // Diagnose: AttachBar --chat-debug prüft für das WhatsApp-/Nachrichten-Fenster Schritt für Schritt, ob Antworten kämen.
 // Zeigt nur Ja/Nein und Zahlen, keine Inhalte. Kein Modell, nichts gesendet.
+// Diagnose: AttachBar --wa-ids zählt, wie WhatsApp Chats kennzeichnet (Telefonnummer oder @lid), welche Tabellen
+// Kennungen zuordnen und ob Bilder gefunden werden. Nur Zahlen und Spaltennamen, keine Inhalte.
+if CommandLine.arguments.contains("--wa-ids") {
+    print(MessageSources.idDiagnose())
+    exit(0)
+}
+
+// Diagnose: AttachBar --wa-field-probe zeigt, wie WhatsApp sein Eingabefeld meldet (Rolle, Größe, ob Text lesbar und
+// setzbar ist). Keine Inhalte, nichts wird geschrieben oder gesendet.
+if CommandLine.arguments.contains("--wa-field-probe") {
+    MainActor.assumeIsolated { MessageSender.probeField() }
+    exit(0)
+}
+
+
 if CommandLine.arguments.contains("--chat-debug") {
     MainActor.assumeIsolated {
         let apps = NSWorkspace.shared.runningApplications.filter { ReplyPrompt.chatApps.contains($0.bundleIdentifier ?? "") }

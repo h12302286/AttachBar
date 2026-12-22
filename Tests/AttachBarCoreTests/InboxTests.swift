@@ -173,7 +173,7 @@ struct MIMETextTests {
 
     @Test func replyLanguageFollowsLastMessageNotHistory() {
         func m(_ t: String, _ me: Bool) -> InboxMessage { InboxMessage(id: UUID().uuidString, sender: "", text: t, date: Date(), isFromMe: me) }
-        var c = Conversation(channel: .mail, chatID: "x", name: "Sonja", isGroup: false, handle: "s@uni.example",
+        var c = Conversation(channel: .mail, chatID: "x", name: "Petra", isGroup: false, handle: "s@uni.example",
                              messages: [m("Dear Dr. Sommer, please find attached my current progress on the thesis.", true),
                                         m("Lieber Herr Berger, vielen Dank für das Update. Die Eingrenzung im Titel können wir gerne marginal abändern.", false)])
         #expect(InboxPrompt.replyLanguage(c) == "de")
@@ -185,5 +185,73 @@ struct MIMETextTests {
         let s = [InboxPrompt.Suggestion(label: "a", text: "Dear Dr. Sommer, thank you very much for your quick reply and the adjustment."),
                  InboxPrompt.Suggestion(label: "b", text: "Liebe Frau Dr. Sommer, vielen Dank für Ihre schnelle Rückmeldung und die Anpassung.")]
         #expect(InboxPrompt.inLanguage(s, "de").map(\.label) == ["b"])
+    }
+}
+
+@Suite struct ChatImagesTests {
+    private func msg(_ id: String, _ text: String, me: Bool = false, image: String? = nil, note: String? = nil) -> InboxMessage {
+        InboxMessage(id: id, sender: "", text: text, date: Date(), isFromMe: me, imagePath: image, imageNote: note)
+    }
+
+    @Test func placeholderIsReplacedByTheDescription() {
+        #expect(msg("1", "[Image]", image: "/a.jpg", note: "Foto, erkannt: dog").promptText == "[Bild: Foto, erkannt: dog]")
+        #expect(msg("1", "welches?", image: "/a.jpg", note: "Foto").promptText == "welches? [Bild: Foto]")
+        #expect(msg("1", "[Image]").promptText == "[Image]")
+    }
+
+    @Test func picksTheUnansweredImagesFirst() {
+        let c = Conversation(channel: .whatsapp, chatID: "x", name: "Anna", isGroup: false, handle: "", messages: [
+            msg("1", "[Image]", image: "/old.jpg"),
+            msg("2", "schick ich dir", me: true),
+            msg("3", "[Image]", image: "/a.jpg"),
+            msg("4", "[Image]", image: "/b.jpg"),
+            msg("5", "welches findest du besser?"),
+        ])
+        #expect(ChatImages.relevant(c).map(\.id) == ["3", "4"])
+    }
+
+    @Test func fallsBackToRecentImagesOfTheOtherPerson() {
+        let c = Conversation(channel: .imessage, chatID: "x", name: "Ben", isGroup: false, handle: "", messages: [
+            msg("1", "[Image]", image: "/a.jpg"),
+            msg("2", "[Image]", me: true, image: "/mine.jpg"),
+            msg("3", "haha", me: true),
+        ])
+        #expect(ChatImages.relevant(c).map(\.id) == ["1"])
+    }
+
+    @Test func noteNamesKindLabelsAndText() {
+        let n = ChatImages.note(labels: ["dog", "structure", "beach"], text: "Happy  Birthday", isSticker: false)
+        #expect(n == "Foto, erkannt: dog, beach · Text im Bild: \"Happy Birthday\"")
+        #expect(ChatImages.note(labels: [], text: "", isSticker: true) == "Sticker")
+        let long = Array(repeating: "Wort", count: 30).joined(separator: " ")
+        #expect(ChatImages.note(labels: [], text: long, isSticker: false).hasPrefix("Screenshot oder Dokument"))
+    }
+
+    @Test func oldCachedMessagesStillDecode() throws {
+        let json = #"{"id":"1","sender":"","text":"hi","date":0,"isFromMe":false}"#
+        let m = try JSONDecoder().decode(InboxMessage.self, from: Data(json.utf8))
+        #expect(m.imagePath == nil && m.imageNote == nil)
+    }
+}
+
+@Suite struct ReplyLanguageTests {
+    private func mail(_ id: String, _ text: String) -> InboxMessage {
+        InboxMessage(id: id, sender: "Tom", text: text, date: Date(), isFromMe: false)
+    }
+
+    @Test func newestMessageDecidesTheLanguage() {
+        let c = Conversation(channel: .mail, chatID: "m", name: "Tom Vogel", isGroup: false, handle: "m@x.com", messages: [
+            mail("1", "Hi Alex, we are raising a pre-seed round for Ledgerly, an AI-native accounting platform for European SMEs. Would you be open to a short call next week? Best, Tom"),
+            mail("2", "Hi Alex,\n\nKurzer Nachtrag zu meiner letzten Mail.\n\nIhr investiert laut Website auch in kleinere Runden. Unsere liegt genau in diesem Bereich.\n\nPasst das in euer Portfolio?\n\nBeste Grüße,\nMark\n\nOn Mon, 7 Dec 2026, Tom Vogel wrote:\n> Hi Alex, we are raising a pre-seed round for Ledgerly, an AI-native accounting platform for European SMEs."),
+        ])
+        #expect(InboxPrompt.replyLanguage(c) == "de")
+    }
+
+    @Test func shortNewestMessageFallsBackToAllOpenOnes() {
+        let c = Conversation(channel: .mail, chatID: "m", name: "Tom", isGroup: false, handle: "m@x.com", messages: [
+            mail("1", "Hi Alex, we are raising a pre-seed round and would love to tell you more about it next week."),
+            mail("2", "Any thoughts?"),
+        ])
+        #expect(InboxPrompt.replyLanguage(c) == "en")
     }
 }

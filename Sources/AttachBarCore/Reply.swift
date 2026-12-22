@@ -142,11 +142,32 @@ public enum MailPrompt {
         guard line.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         let written = before.trimmingCharacters(in: .whitespacesAndNewlines)
         guard written.count <= 80, written.split(separator: "\n").count <= 1 else { return false }
+        // Nur bei einer echten zitierten Mail. Eine neue Mail, in der der eigene Text unter dem Cursor steht,
+        // ist keine Antwort. Zwischen Cursor und Zitat darf höchstens die eigene Signatur stehen.
+        guard let q = quoteStart(after) else { return false }
+        guard after[..<q].trimmingCharacters(in: .whitespacesAndNewlines).count <= 250 else { return false }
         return original(after).count >= 40
+    }
+
+    /// Beginn der zitierten Mail: Kopfzeile ("From:", "Von:"), "Am … schrieb", "On … wrote:",
+    /// "Original Message" oder die erste mit ">" zitierte Zeile. Nil: nichts zitiert (neue Mail).
+    public static func quoteStart(_ after: String) -> String.Index? {
+        var idx = after.startIndex
+        while idx < after.endIndex {
+            let end = after[idx...].firstIndex(of: "\n") ?? after.endIndex
+            let l = after[idx..<end].trimmingCharacters(in: .whitespaces).lowercased()
+            let header = ["from:", "von:", "de:"].contains { l.hasPrefix($0) } && l.count > 6
+            let wrote = (l.hasPrefix("on ") || l.hasPrefix("am ")) && (l.hasSuffix("wrote:") || l.hasSuffix("schrieb:"))
+            let marker = l.contains("original message") || l.contains("ursprüngliche nachricht")
+            if header || wrote || marker || l.hasPrefix(">") { return idx }
+            idx = end < after.endIndex ? after.index(after: end) : end
+        }
+        return nil
     }
 
     /// Die zitierte Mail ohne Kopfzeilen und ohne "Sent from"-Zeilen.
     public static func original(_ after: String) -> String {
+        let after = quoteStart(after).map { String(after[$0...]) } ?? after
         let skip = ["from:", "von:", "date:", "datum:", "sent:", "gesendet:", "to:", "an:", "cc:", "subject:", "betreff:",
                     "sent from", "gesendet von", "von meinem"]
         return after.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -175,6 +196,62 @@ public enum MailPrompt {
     \(Humanize.rules)
     Antworte nur mit JSON: {"text":"…"}
     """
+
+    /// Wie `system`, aber drei vollständige Antworten zur Auswahl (wie bei Chats).
+    public static let optionsSystem = """
+    Du schreibst für eine Person drei verschiedene Antwortmails zur Auswahl. Die Anrede steht schon da (oder fehlt \
+    noch). Jede Antwort ist genau der Text, der ab dem Cursor folgt: Inhalt und Grußformel mit ihrem Namen.
+
+    1. Sprache und Ton wie die Anrede und die Originalmail (englische Mail -> englische Antwort, Sie/Du übernehmen). \
+    Fehlt die Anrede, beginne jede Antwort mit einer passenden ("Hi Anna,").
+    2. Drei echte Alternativen, keine Umformulierungen: zum Beispiel zusagen mit konkreten Terminen / zusagen und \
+    nach ihrem Vorschlag fragen / kurz verschieben oder absagen; bei Fragen: knapp beantworten / ausführlicher / mit \
+    Rückfrage. Das Label sagt in zwei, drei Wörtern, was die Antwort tut ("Termine anbieten", "Nachfragen").
+    3. Beantworte, was gefragt wurde, konkret: 2 bis 5 Sätze, Absätze mit Leerzeile ("\\n\\n"). Grußformel in eigener \
+    Zeile, darunter ihr Name (steht unter "Name der Person"): förmlich (Sie) der volle Name, locker (Du, "Hi", \
+    "Hallo") nur der Vorname ("Liebe Grüße\\nAlex").
+    4. Termine: Geht es um Zeit oder Tage, nutze die "Verfügbarkeit". Mindestens eine Antwort bietet 2 bis 3 konkrete \
+    freie Zeitfenster an genau den genannten Tagen an (Wochentag, Datum, Uhrzeit), nie in belegten Zeiten, nie am \
+    Wochenende, außer es ist gefragt. Deutsch: "Mittwoch, 16.12., 14–16 Uhr"; Englisch: "Wednesday, December 16, 2–4 pm". \
+    Ohne Verfügbarkeit keine Uhrzeiten erfinden: dann nach ihren Vorschlägen fragen.
+    5. Fragen nach eigenen Plänen, Zielen, Fristen oder Gründen beantwortest du nur mit Fakten aus Kalender, Kürzlich \
+    oder Fundstellen. Fehlt so ein Fakt, ein kurzer Platzhalter in eckigen Klammern ("[Abgabetermin]"). Erfinde nie \
+    Projekte, Pläne, Deadlines oder Begründungen.
+    6. Kein Markdown, keine Betreffzeile, keine Anführungszeichen um den Text.
+    \(Humanize.rules)
+    Antworte nur mit JSON: {"replies":[{"label":"zwei, drei Wörter","text":"…"}, …]}
+    """
+
+    /// Grußformel in der Sprache der Mail: In einer deutschen Mail wird "Best," zu "Beste Grüße,"
+    /// (bei "Liebe/Lieber …" zu "Liebe Grüße,"), in einer englischen "Liebe Grüße," zu "Best,".
+    public static func fixSignOff(_ text: String, before: String = "") -> String {
+        let all = (before + " " + text).lowercased()
+        let words = all.split { !$0.isLetter }.map(String.init)
+        let de = ["und", "ich", "die", "der", "das", "nicht", "für", "vielen", "dank", "sie", "ihre", "mit", "ist", "werde", "liebe", "lieber", "gerne"]
+        let en = ["and", "the", "for", "you", "your", "thanks", "thank", "with", "will", "this", "that", "dear", "would", "happy"]
+        let deCount = words.filter { de.contains($0) }.count, enCount = words.filter { en.contains($0) }.count
+        guard deCount != enCount else { return text }
+        let german = deCount > enCount
+        let warm = all.contains("liebe ") || all.contains("lieber ") || all.hasPrefix("hi") || all.contains("hallo")
+        let englishOffs = ["best,", "best regards,", "kind regards,", "regards,", "cheers,", "best wishes,", "all the best,", "warm regards,"]
+        let germanOffs = ["liebe grüße,", "liebe grüße", "beste grüße,", "beste grüße", "viele grüße,", "viele grüße",
+                          "mit freundlichen grüßen,", "mit freundlichen grüßen", "lg,", "lg"]
+        var lines = text.components(separatedBy: "\n")
+        // Nur die Grußformel unten (in den letzten 3 Zeilen) anfassen
+        for i in lines.indices.reversed().prefix(3) {
+            let l = lines[i].trimmingCharacters(in: .whitespaces).lowercased()
+            if german, englishOffs.contains(l) { lines[i] = warm ? "Liebe Grüße," : "Beste Grüße,"; break }
+            if !german, germanOffs.contains(l) { lines[i] = "Best,"; break }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Drei Antworten aus `optionsSystem`, einfügefertig wie `parse`.
+    public static func parseOptions(_ raw: String, before: String) -> [InboxPrompt.Suggestion] {
+        InboxPrompt.parse(raw).compactMap { s in
+            finish(s.text, before: before).map { InboxPrompt.Suggestion(label: s.label, text: fixSignOff($0, before: before)) }
+        }
+    }
 
     public static func user(app: String, window: String, before: String, original: String, availability: String,
                             agenda: String, recent: String, memory: String = "", name: String = "", now: Date = Date()) -> String {
@@ -206,8 +283,13 @@ public enum MailPrompt {
         if let a = s.firstIndex(of: "{"), let b = s.lastIndex(of: "}") { s = String(s[a...b]) }
         guard let data = s.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              var text = obj["text"] as? String else { return nil }
-        text = text.replacingOccurrences(of: "\r", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+              let text = obj["text"] as? String else { return nil }
+        return finish(text, before: before)
+    }
+
+    /// Text nach der Anrede: Anrede nicht doppelt, Leerzeile davor, nicht leer und nicht ausufernd.
+    static func finish(_ raw: String, before: String) -> String? {
+        var text = raw.replacingOccurrences(of: "\r", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         let greeting = before.trimmingCharacters(in: .whitespacesAndNewlines)
         if !greeting.isEmpty, text.hasPrefix(greeting) {
             text = String(text.dropFirst(greeting.count)).trimmingCharacters(in: .whitespacesAndNewlines)
