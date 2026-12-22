@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       # macOS 26 SDK: needed for Apple Intelligence (FoundationModels); the app still runs on macOS 14+
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
