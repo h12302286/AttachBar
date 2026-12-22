@@ -49,7 +49,10 @@ final class AppointmentController: ObservableObject {
 
     func start() {
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.scan() } }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { _ = await self.scan() }
+            }
         }
         Task { try? await Task.sleep(for: .seconds(60)); await scan() }
     }
