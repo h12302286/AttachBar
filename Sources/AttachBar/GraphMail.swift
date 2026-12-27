@@ -4,7 +4,7 @@ import Darwin
 import AttachBarCore
 
 /// Outlook-Mails über Microsoft Graph (das neue Outlook hat keinen lokalen Zugang). Anmeldung im Browser mit PKCE
-/// über eine eigene App-Registrierung (Client-ID in den Einstellungen); Refresh-Tokens liegen in secrets.json (600).
+/// über eine eigene App-Registrierung (Client-ID in den Einstellungen); Refresh-Tokens liegen im Schlüsselbund.
 /// Gelesen werden nur Posteingang und Gesendete Elemente der letzten Tage, gesendet wird als Antwort im selben Verlauf.
 actor GraphMail {
     static let shared = GraphMail()
@@ -158,15 +158,25 @@ actor GraphMail {
         let fromName: String
         let fromEmail: String
         let to: [String]
+        var toNames: [String] = []
         let cc: [String]
         let date: Date
         let text: String
         let focused: Bool
         let isEvent: Bool
+        /// Ganzer Text mit zitiertem Verlauf.
+        let raw: String
     }
 
+    /// Eigene Mails je Empfänger und allgemein (neueste zuletzt), vom letzten Laden.
+    private(set) var ownTo: [String: [String]] = [:]
+    private(set) var ownGeneral: [String] = []
+    /// Eigene Mails, auf die nach einigen Tagen noch niemand geantwortet hat (höchstens alle 10 Minuten neu gesucht).
+    private(set) var waiting: [Conversation] = []
+    private var waitingAt: [String: Date] = [:]
+
     /// Unterhaltungen der letzten `days` Tage je Konto (Posteingang + Gesendet, nach Verlauf gruppiert).
-    func conversations(days: Int = 10) async -> (list: [Conversation], errors: [String]) {
+    func conversations(days: Int = 14) async -> (list: [Conversation], errors: [String]) {
         var out: [Conversation] = []
         var errors: [String] = []
         for account in Self.accounts {
@@ -183,7 +193,7 @@ actor GraphMail {
         let token = try await accessToken(account.email)
         let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-Double(days) * 86400))
         let select = "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,body,inferenceClassification"
-        let inbox = try await list("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=60&$orderby=receivedDateTime%20desc"
+        let inbox = try await list("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=100&$orderby=receivedDateTime%20desc"
                                    + "&$filter=receivedDateTime%20ge%20\(since)&$select=\(select)", token: token, dateKey: "receivedDateTime")
         let sentSince = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-60 * 86400))
         let sent = try await list("https://graph.microsoft.com/v1.0/me/mailFolders/sentitems/messages?$top=120&$orderby=sentDateTime%20desc"
@@ -191,29 +201,81 @@ actor GraphMail {
         let me = account.email
         // Eigene Mails je Empfänger (für das Ton-Profil) und allgemein
         var toPerson: [String: [String]] = [:]
-        for m in sent.reversed() { for r in m.to { toPerson[r, default: []].append(m.text) } }
-        let general = sent.prefix(30).reversed().map(\.text)
+        func own(_ m: Mail) -> String { MailBody.withoutSignature(m.text, name: NSFullUserName()) }
+        for m in sent.reversed() { for r in m.to { toPerson[r, default: []].append(own(m)) } }
+        let general = sent.prefix(30).reversed().map(own)
+        ownTo.merge(toPerson.mapValues { Array($0.suffix(30)) }) { _, new in new }
+        if !general.isEmpty { ownGeneral = general }
 
         var out: [Conversation] = []
         for (convID, group) in Dictionary(grouping: inbox, by: \.conversationID) {
             let incoming = group.sorted { $0.date < $1.date }
-            guard let last = incoming.last, !last.isEvent, last.focused,
-                  !MailBody.isAutomated(sender: last.fromEmail, subject: last.subject),
-                  last.fromEmail != me, !(last.cc.contains(me) && !last.to.contains(me)) else { continue }   // nur in CC: keine Antwort nötig
+            guard let last = incoming.last, !last.isEvent, last.fromEmail != me,
+                  // Nur in CC, Rundmail, "Sonstige": meistens keine Antwort nötig, außer man ist persönlich gefragt
+                  MailTriage.wanted(sender: last.fromEmail, subject: last.subject, text: last.text, raw: last.raw,
+                                    direct: !(last.cc.contains(me) && !last.to.contains(me)), focused: last.focused,
+                                    known: toPerson[last.fromEmail] != nil, myName: NSFullUserName()) else { continue }
             let mine = sent.filter { $0.conversationID == convID }
-            let messages = (incoming.map {
+            let known = (incoming.map {
                 InboxMessage(id: $0.id, sender: $0.fromName, text: $0.text, date: $0.date, isFromMe: false)
             } + mine.map {
-                InboxMessage(id: $0.id, sender: "", text: $0.text, date: $0.date, isFromMe: true)
+                InboxMessage(id: $0.id, sender: "", text: own($0), date: $0.date, isFromMe: true)
             }).sorted { $0.date < $1.date }
+            let messages = MailMatch.merged(known, history: MailThread.messages(
+                Array(MailThread.parse(last.raw).prefix(6)), myAddresses: [me], myName: NSFullUserName(), now: last.date))
+            // Mails mit derselben Person zu anderen Themen
+            var related = inbox.filter { $0.fromEmail == last.fromEmail && $0.conversationID != convID }.prefix(3).map {
+                InboxMessage(id: $0.id, sender: $0.fromName, text: String($0.text.prefix(600)), date: $0.date, isFromMe: false)
+            }
+            related += sent.filter { $0.to.contains(last.fromEmail) && $0.conversationID != convID }.prefix(3).map {
+                InboxMessage(id: $0.id, sender: "", text: String(own($0).prefix(600)), date: $0.date, isFromMe: true)
+            }
+            related.sort { $0.date < $1.date }
             let history = toPerson[last.fromEmail] ?? []
             let others = Array(Set(last.to + last.cc).subtracting([me, last.fromEmail])).sorted()
-            out.append(Conversation(channel: .mail, chatID: account.email + "|" + convID, name: last.fromName.isEmpty ? last.fromEmail : last.fromName,
+            var c = Conversation(channel: .mail, chatID: account.email + "|" + convID, name: last.fromName.isEmpty ? last.fromEmail : last.fromName,
                                     isGroup: false, handle: last.fromEmail, messages: Array(messages.suffix(8)),
                                     ownHistory: history.isEmpty ? general : Array(history.suffix(30)),
-                                    subject: last.subject, account: account.email, others: others))
+                                    subject: last.subject, account: account.email, others: others)
+            c.historyIsGeneral = history.isEmpty
+            c.related = related.isEmpty ? nil : Array(related.suffix(4))
+            out.append(c)
         }
+        await findWaiting(account, sent: sent, token: token, toPerson: toPerson, general: general)
         return out
+    }
+
+    /// Offene eigene Fragen. Verglichen wird mit allen eingegangenen Mails, auch archivierten; ohne diese Liste lieber nichts zeigen.
+    private func findWaiting(_ account: Account, sent: [Mail], token: String, toPerson: [String: [String]], general: [String]) async {
+        guard Date().timeIntervalSince(waitingAt[account.email] ?? .distantPast) > 600 else { return }
+        let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-21 * 86400))
+        var received: [FollowUp.Received] = []
+        var next: String? = "https://graph.microsoft.com/v1.0/me/messages?$top=500&$orderby=receivedDateTime%20desc"
+            + "&$filter=receivedDateTime%20ge%20\(since)&$select=conversationId,from,receivedDateTime"
+        let iso = ISO8601DateFormatter()
+        var pages = 0
+        while let url = next {
+            // Unvollständige Liste: jemand könnte geantwortet haben, dann lieber keine Nachfrage vorschlagen
+            guard pages < 6, let page = try? await get(url, token: token) else { return }
+            pages += 1
+            for m in (page["value"] as? [[String: Any]]) ?? [] {
+                let from = ((m["from"] as? [String: Any])?["emailAddress"] as? [String: Any])?["address"] as? String ?? ""
+                guard from.lowercased() != account.email.lowercased(), let d = (m["receivedDateTime"] as? String).flatMap(iso.date) else { continue }
+                received.append(.init(thread: m["conversationId"] as? String ?? "", from: from.lowercased(), date: d))
+            }
+            next = page["@odata.nextLink"] as? String
+        }
+        let mine = Set(Self.accounts.map { $0.email.lowercased() })
+        let list = FollowUp.open(sent.filter { !$0.isEvent }.map { m in
+            FollowUp.Sent(id: m.id, thread: m.conversationID, subject: m.subject, text: MailBody.withoutSignature(m.text, name: NSFullUserName()), account: account.email,
+                          to: zip(m.toNames, m.to).map { ($0, $1) }.filter { !mine.contains($0.1) }, date: m.date)
+        }, received: received, mine: mine)
+        waitingAt[account.email] = Date()
+        waiting.removeAll { $0.account == account.email }
+        waiting += list.prefix(12).map { s in
+            let own = s.to.first.flatMap { toPerson[$0.email] } ?? []
+            return FollowUp.conversation(s, source: "graph", own: own.isEmpty ? general : Array(own.suffix(30)), general: own.isEmpty)
+        }
     }
 
     private func list(_ url: String, token: String, dateKey: String) async throws -> [Mail] {
@@ -231,11 +293,13 @@ actor GraphMail {
             return Mail(id: id, conversationID: m["conversationId"] as? String ?? id, subject: m["subject"] as? String ?? "",
                         fromName: from.0, fromEmail: from.1,
                         to: ((m["toRecipients"] as? [Any]) ?? []).map { addr($0).1 },
+                        toNames: ((m["toRecipients"] as? [Any]) ?? []).map { addr($0).0 },
                         cc: ((m["ccRecipients"] as? [Any]) ?? []).map { addr($0).1 },
                         date: (m[dateKey] as? String).flatMap(iso.date) ?? Date(),
                         text: String(MailBody.stripQuoted(body).prefix(4000)),
                         focused: (m["inferenceClassification"] as? String ?? "focused") == "focused",
-                        isEvent: (m["@odata.type"] as? String ?? "").contains("eventMessage"))
+                        isEvent: (m["@odata.type"] as? String ?? "").contains("eventMessage"),
+                        raw: String(body.prefix(20000)))
         }
     }
 
@@ -275,7 +339,9 @@ actor GraphMail {
     // MARK: Senden
 
     /// Antwort im selben Verlauf (an alle, wenn weitere Empfänger dabei waren). Der zitierte Verlauf bleibt darunter.
-    func reply(to messageID: String, account: String, text: String, all: Bool) async throws {
+    /// `recipients`: bei einer Nachfrage auf die eigene Mail, sonst ginge die Antwort an einen selbst.
+    /// `draftOnly`: liegt danach fertig in den Entwürfen und wird nicht gesendet.
+    func reply(to messageID: String, account: String, text: String, all: Bool, recipients: [String]? = nil, draftOnly: Bool = false) async throws {
         let token = try await accessToken(account)
         let base = "https://graph.microsoft.com/v1.0/me/messages/"
         let (_, data) = try await request("POST", base + messageID + (all ? "/createReplyAll" : "/createReply"), token: token, body: [:])
@@ -295,7 +361,13 @@ actor GraphMail {
         } else {
             merged = mine + html
         }
-        _ = try await request("PATCH", base + draftID, token: token, body: ["body": ["contentType": "HTML", "content": merged]])
+        var change: [String: Any] = ["body": ["contentType": "HTML", "content": merged]]
+        if let recipients {
+            change["toRecipients"] = recipients.map { ["emailAddress": ["address": $0]] }
+            change["ccRecipients"] = [Any]()
+        }
+        _ = try await request("PATCH", base + draftID, token: token, body: change)
+        if draftOnly { return }
         _ = try await request("POST", base + draftID + "/send", token: token, body: [:])
     }
 

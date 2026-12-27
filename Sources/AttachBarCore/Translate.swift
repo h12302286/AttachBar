@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 /// Quick translation of selected text (⌥T): best translation in context, alternatives, synonyms, short meaning.
 public struct TranslationResult: Equatable, Sendable {
@@ -22,7 +23,23 @@ public struct TranslationResult: Equatable, Sendable {
 
 public enum TranslatePrompt {
     public static let names = ["de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian",
-                               "nl": "Dutch", "pt": "Portuguese", "pl": "Polish", "tr": "Turkish", "sv": "Swedish"]
+                               "nl": "Dutch", "pt": "Portuguese", "pl": "Polish", "tr": "Turkish", "sv": "Swedish",
+                               "da": "Danish", "cs": "Czech", "ru": "Russian", "uk": "Ukrainian", "ar": "Arabic",
+                               "zh-Hans": "Chinese", "ja": "Japanese", "ko": "Korean"]
+
+    /// Languages to choose from: the person's own first, then the rest by name.
+    public static func choices(first: [String]) -> [String] {
+        var seen: Set<String> = []
+        let own = first.filter { names[$0] != nil && seen.insert($0).inserted }
+        return own + names.keys.filter { !seen.contains($0) }.sorted { names[$0]! < names[$1]! }
+    }
+
+    /// Languages this person reads and writes: most selections are in one of them.
+    public static func likely(native: String, fallback: String, preferred: [String]) -> [String] {
+        var seen: Set<String> = []
+        let own = preferred.compactMap { $0.split(separator: "-").first.map { String($0).lowercased() } }
+        return ([native, fallback] + own).filter { names[$0] != nil && seen.insert($0).inserted }
+    }
 
     /// The language to translate into, and the one to use when the selection is already in it.
     /// `setting`: "auto" or a code. Auto takes the first preferred language that is not English (most people look
@@ -66,11 +83,90 @@ public enum TranslatePrompt {
         """
     }
 
-    public static func user(text: String, context: String, app: String) -> String {
+    /// Language code of the selection. The recognizer guesses on single words ("Termin" and "supplier" came out as
+    /// Swedish), so for a word or short phrase the order is: the sentence around it, then the dictionaries of the
+    /// person's own languages (`isWord`), and only then the recognizer.
+    public static func source(of text: String, context: String, likely: [String] = ["de", "en"],
+                              isWord: ((_ word: String, _ language: String) -> Bool)? = nil) -> String? {
+        guard isShort(text) else { return recognize(text, likely: likely) }
+        let words = text.split { !$0.isLetter && $0 != "'" && $0 != "’" }.map(String.init)
+        let known = words.isEmpty ? [] : likely.filter { l in isWord.map { check in words.allSatisfy { check($0, l) } } ?? false }
+        let around = context.contains(text) && context.split(whereSeparator: \.isWhitespace).count >= words.count + 3
+            ? recognize(context, likely: likely) : nil
+        if let around {
+            // An English word inside a German sentence ("das Commitment"): the dictionary knows better
+            if known.count == 1, likely.contains(around), known[0] != around { return known[0] }
+            return around
+        }
+        if known.count == 1 { return known[0] }
+        return recognize(text, likely: likely, only: known)
+    }
+
+    /// `only`: choose between these. Otherwise all languages, but a rare one has to be clearly ahead in short texts.
+    private static func recognize(_ text: String, likely: [String], only: [String] = []) -> String? {
+        let r = NLLanguageRecognizer()
+        r.languageConstraints = (only.isEmpty ? names.keys.sorted() : only).map { NLLanguage($0) }
+        r.processString(text)
+        let rare = text.count < 25 ? 0.1 : text.count < 80 ? 0.4 : 1
+        return r.languageHypotheses(withMaximum: names.count)
+            .map { ($0.key.rawValue, likely.contains($0.key.rawValue) ? $0.value : $0.value * rare) }
+            .max { ($0.1, $1.0) < ($1.1, $0.0) }?.0
+    }
+
+    /// The system translator starts every single word with a capital. Only German nouns keep it: whether the selected
+    /// word is a noun is read from the sentence it stands in.
+    public static func casing(_ translation: String, like source: String, context: String, from: String?, to: String,
+                              isGerman: ((String) -> Bool)? = nil) -> String {
+        guard translation.first?.isUppercase == true, source.first?.isLowercase == true,
+              !translation.dropFirst().prefix(while: { !$0.isWhitespace }).contains(where: \.isUppercase) else { return translation }
+        if to == "de" {
+            // "lieferant" is not a German word, "schließlich" is
+            if let isGerman, !translation.contains(" "), !isGerman(translation.lowercased()) { return translation }
+            let text = context.contains(source) ? context : source
+            guard let at = text.range(of: source), let from else { return translation }
+            let tagger = NLTagger(tagSchemes: [.lexicalClass])
+            tagger.string = text
+            tagger.setLanguage(NLLanguage(from), range: text.startIndex..<text.endIndex)
+            guard let tag = tagger.tag(at: at.lowerBound, unit: .word, scheme: .lexicalClass).0, tag != .noun, tag != .otherWord else { return translation }
+        }
+        return translation.prefix(1).lowercased() + translation.dropFirst()
+    }
+
+    /// The small on-device model gets both languages as facts instead of rules to decide them.
+    public static func small(from: String?, to: String, short: Bool) -> String {
+        let src = from.flatMap { names[$0] } ?? "the source language", dst = names[to] ?? to
+        if !short {
+            return """
+            Translate the selected text from \(src) into \(dst). Write a complete, natural translation in "translation". \
+            Keep line breaks, names, numbers and links. Do not summarize, do not add anything.
+            """
+        }
+        return """
+        You are a dictionary from \(src) to \(dst). Translate ONLY the word or phrase, never the whole sentence. \
+        "translation": the best \(dst) word for it, with the sense it has in the sentence.
+        """
+    }
+
+    /// No markers around the text: the small model copies them into its answer.
+    public static func smallUser(text: String, context: String) -> String {
+        isShort(text) && !context.isEmpty && context != text ? "Word: \(text)\nSentence: \(context.prefix(300))" : text
+    }
+
+    /// Only the translation: alternatives and synonyms from the small model were often wrong ("eventually" as "eventuell").
+    public static let smallSchema: [String: Any] = [
+        "type": "object", "properties": ["translation": ["type": "string"]], "required": ["translation"], "additionalProperties": false,
+    ]
+
+    /// `chosen`: the person picked the languages in the card, so the usual rules do not apply.
+    public static func user(text: String, context: String, app: String, chosen: (from: String?, to: String)? = nil) -> String {
         var lines = ["Selected: <<<\(String(text.prefix(4000)))>>>"]
         let c = context.trimmingCharacters(in: .whitespacesAndNewlines)
         if !c.isEmpty, c != text { lines.append("Sentence around it: <<<\(String(c.prefix(600)))>>>") }
         if !app.isEmpty { lines.append("App: \(app)") }
+        if let c = chosen {
+            let from = c.from.map { " from \(names[$0] ?? $0)" } ?? ""
+            lines.append("The person chose the languages: translate\(from) into \(names[c.to] ?? c.to).")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -107,7 +203,8 @@ public enum TranslatePrompt {
     }
 
     static func clean(_ s: String) -> String {
-        s.replacingOccurrences(of: " — ", with: ", ").replacingOccurrences(of: "—", with: ", ")
+        s.replacingOccurrences(of: "<<<", with: "").replacingOccurrences(of: ">>>", with: "")
+            .replacingOccurrences(of: " — ", with: ", ").replacingOccurrences(of: "—", with: ", ")
             .trimmingCharacters(in: CharacterSet(charactersIn: "\"„“”'").union(.whitespacesAndNewlines))
     }
 

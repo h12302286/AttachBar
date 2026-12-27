@@ -40,6 +40,8 @@ final class Rewriter {
 
     func trigger() {
         if panel.isVisible { hide(); return }
+        // Stichworte in einer Mailantwort, nichts markiert: daraus die fertige Mail schreiben
+        if assistant.writeFromNotes() { return }
         Task {
             guard let sel = await Translator.readSelection(maxLength: RewritePrompt.maxLength) else {
                 NSSound.beep()
@@ -80,20 +82,20 @@ final class Rewriter {
             layout()
             return
         }
-        let variants = sel.text.count <= RewritePrompt.variantLimit
         task?.cancel()
         task = Task {
             let started = Date()
             do {
-                let raw = try await llm.complete(system: RewritePrompt.system(wantsVariants: variants),
-                                                 user: RewritePrompt.user(text: sel.text, app: sel.app),
-                                                 schema: RewritePrompt.schema,
-                                                 maxTokens: RewritePrompt.maxTokens(for: sel.text))
+                let found = try await llm.rewrite(sel.text, app: sel.app) { r in
+                    guard !Task.isCancelled, self.selection != nil else { return }
+                    self.model.ms = Int(Date().timeIntervalSince(started) * 1000)
+                    self.set(r)
+                }
                 guard !Task.isCancelled else { return }
-                guard let r = RewritePrompt.parse(raw, original: sel.text) else { model.fail("No result received."); layout(); return }
+                guard let r = found else { model.fail("No result received."); layout(); return }
                 cache[sel.text] = r
                 if cache.count > 100 { cache.removeAll() }
-                model.ms = Int(Date().timeIntervalSince(started) * 1000)
+                if model.result == nil { model.ms = Int(Date().timeIntervalSince(started) * 1000) }
                 set(r)
             } catch {
                 if Task.isCancelled { return }
@@ -208,7 +210,7 @@ struct RewriteView: View {
     private var width: CGFloat { model.text.count < 160 ? 380 : 500 }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { t in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.appeared)) { t in
             let angle = t.date.timeIntervalSince(model.start) * (model.result == nil && model.error == nil ? 220 : 40)
             content
                 .padding(14)
@@ -242,9 +244,7 @@ struct RewriteView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "wand.and.sparkles")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(LinearGradient(colors: Array(Glow.colors.prefix(3)), startPoint: .topLeading, endPoint: .bottomTrailing))
+            AppLogo(size: 16)
             Text(model.result == nil && model.error == nil ? "Improving…" : "Improved")
                 .font(.system(size: 12, weight: .semibold))
             Spacer(minLength: 6)

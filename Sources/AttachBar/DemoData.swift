@@ -60,6 +60,17 @@ enum DemoData {
             subject: "Deck + intro", account: "alex@example.com"),
     ]
 
+    /// Eigene Mails ohne Antwort.
+    static let waiting: [Conversation] = [FollowUp.conversation(
+        .init(id: "f1", thread: "f1", subject: "Quote for the new website", text: "Hi Sam,\n\ncould you send me the updated quote for the website, with the shop included?\n\nBest,\nAlex",
+              account: "alex@example.com", to: [("Sam Porter", "sam@porterstudio.example")], date: ago(60 * 24 * 5)),
+        source: "demo", own: ["Hi Sam,\n\nthanks for the first draft, looks great.\n\nBest,\nAlex"], general: false)]
+
+    static let written: [InboxPrompt.Suggestion] = [
+        .init(label: "Written out", text: "Hi Priya,\n\nThursday works for me, but only from 3 pm. Could you send me the numbers beforehand so I can take a look?\n\nBest,\nAlex"),
+        .init(label: "Shorter", text: "Hi Priya,\n\nThursday from 3 pm works. Could you send the numbers before?\n\nBest,\nAlex"),
+    ]
+
     static let suggestions: [String: [InboxPrompt.Suggestion]] = [
         "demo|mail|priya": [
             .init(label: "Thursday 3 pm", text: "Hi Priya,\n\nthanks, happy to! Thursday works well for me, I'm free from 3 pm. Shall I send an invite?\n\nBest,\nAlex"),

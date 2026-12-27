@@ -48,7 +48,11 @@ final class InboxController: ObservableObject {
 
     init(assistant: AssistantController) { self.assistant = assistant }
 
-    var selected: Conversation? { conversations.first { $0.id == selectedID } }
+    var selected: Conversation? { conversations.first { $0.id == selectedID } ?? followUps.first { $0.id == selectedID } }
+    /// Eigene Mails mit einer Frage, auf die noch niemand geantwortet hat ("Waiting for them").
+    @Published private(set) var followUps: [Conversation] = []
+    /// Entwurf wird gerade in Outlook oder Apple Mail abgelegt.
+    @Published private(set) var saving = false
 
     static func key(_ c: Conversation) -> String { c.id + "|" + (c.last?.id ?? "") }
 
@@ -77,23 +81,37 @@ final class InboxController: ObservableObject {
         var mailErrors: [String] = []
         var mailPeople: [(name: String, email: String, account: String, context: String)] = []
         var signatures: [String: String] = [:]
+        var myAddresses: Set<String> = []
+        var ownTo: [String: [String]] = [:]
+        var ownGeneral: [String] = []
+        var waiting: [Conversation] = []
     }
+
+    /// Eigene Mails für Antworten auf Mails, die nicht als Unterhaltung geladen sind.
+    private var myAddresses: Set<String> = []
+    private var ownTo: [String: [String]] = [:]
+    private var ownGeneral: [String] = []
 
     /// Liest beide Quellen im Hintergrund (Datenbanken, Kontakte, Ton-Profile).
     static func load() async -> Snapshot {
         if DemoData.isOn {
-            let all = DemoData.conversations
+            let all = DemoData.conversations.filter { $0.channel == .mail || AppSettings.shared.chatsEnabled }
             var tones: [String: ToneProfile] = [:]
-            for c in all { tones[c.id] = ToneProfile.build(from: c.ownHistory) }
-            return Snapshot(all: all, open: all, tones: tones, access: [.imessage: .ok, .whatsapp: .ok])
+            for c in all { tones[c.id] = ToneProfile.build(for: c) }
+            for c in DemoData.waiting { tones[c.id] = ToneProfile.build(for: c) }
+            return Snapshot(all: all, open: all, tones: tones, access: [.mail: .ok], waiting: DemoData.waiting)
         }
+        let chats = AppSettings.shared.chatsEnabled
         let myNames = NSFullUserName().split(separator: " ").map(String.init)
         async let mail = GraphMail.shared.conversations()
         var snap = await Task.detached(priority: .userInitiated) { () -> Snapshot in
             let names = ContactNames()
             var access: [Channel: MessageSources.Access] = [:]
-            access[.imessage] = MessageSources.access(MessageSources.iMessageDB)
-            access[.whatsapp] = MessageSources.access(MessageSources.whatsAppDB)
+            access[.mail] = AppleMail.access()
+            if chats {
+                access[.imessage] = MessageSources.access(MessageSources.iMessageDB)
+                access[.whatsapp] = MessageSources.access(MessageSources.whatsAppDB)
+            }
             var all: [Conversation] = []
             if access[.imessage] == .ok { all += MessageSources.iMessages(names: names) }
             if access[.whatsapp] == .ok { all += MessageSources.whatsApp(names: names) }
@@ -102,19 +120,28 @@ final class InboxController: ObservableObject {
             let open = all.filter { Inbox.needsReply($0, myNames: myNames) }.sorted { Inbox.priority($0) > Inbox.priority($1) }
             var tones: [String: ToneProfile] = [:]
             for c in all where !c.ownHistory.isEmpty || open.contains(where: { $0.id == c.id }) {
-                tones[c.id] = ToneProfile.build(from: c.ownHistory)
+                tones[c.id] = ToneProfile.build(for: c)
             }
             return Snapshot(all: all, open: open, tones: tones, access: access, mailPeople: apple.people,
-                            signatures: apple.signatures)
+                            signatures: apple.signatures, myAddresses: apple.myAddresses, ownTo: apple.ownTo,
+                            ownGeneral: apple.ownGeneral, waiting: apple.waiting)
         }.value
         // Mails (Microsoft Graph) dazu
         let mails = await mail
         let openMail = mails.list.filter { Inbox.needsReply($0, myNames: myNames) }
         var tones = snap.tones
-        for c in mails.list { tones[c.id] = ToneProfile.build(from: c.ownHistory) }
+        for c in mails.list { tones[c.id] = ToneProfile.build(for: c) }
+        // Dasselbe Konto in Apple Mail und über Microsoft 365: jede offene Mail nur einmal
+        var seen = Set<String>()
+        let waiting = (await GraphMail.shared.waiting + snap.waiting).filter { seen.insert($0.handle + "|" + MailMatch.normalizeSubject($0.subject)).inserted }
+            .sorted { ($0.last?.date ?? .distantPast) > ($1.last?.date ?? .distantPast) }
+        for c in waiting { tones[c.id] = ToneProfile.build(for: c) }
         let open = (snap.open + openMail).sorted { Inbox.priority($0) > Inbox.priority($1) }
         snap = Snapshot(all: snap.all + mails.list, open: open, tones: tones, access: snap.access, mailErrors: mails.errors,
-                        mailPeople: snap.mailPeople, signatures: snap.signatures)
+                        mailPeople: snap.mailPeople, signatures: snap.signatures,
+                        myAddresses: snap.myAddresses.union(GraphMail.accounts.map { $0.email.lowercased() }),
+                        ownTo: snap.ownTo.merging(await GraphMail.shared.ownTo) { a, b in a.count >= b.count ? a : b },
+                        ownGeneral: snap.ownGeneral.isEmpty ? await GraphMail.shared.ownGeneral : snap.ownGeneral, waiting: waiting)
         return snap
     }
 
@@ -135,11 +162,15 @@ final class InboxController: ObservableObject {
         if let e = snap.mailErrors.first { notice = "Mail: \(e)" }
         allConversations = snap.all
         mailPeople = snap.mailPeople
+        myAddresses = snap.myAddresses
+        if !snap.ownTo.isEmpty { ownTo = snap.ownTo }
+        if !snap.ownGeneral.isEmpty { ownGeneral = snap.ownGeneral }
         if !snap.signatures.isEmpty { AppleMail.signatures = snap.signatures }
         loadedAt = Date()
         let visible = snap.open.filter { !done.contains(Self.doneKey($0)) && $0.id != pending?.conversationID }
         conversations = visible
-        if selectedID == nil || !visible.contains(where: { $0.id == selectedID }) {
+        followUps = snap.waiting.filter { !done.contains(Self.doneKey($0)) && $0.id != pending?.conversationID }
+        if selectedID == nil || !(visible + followUps).contains(where: { $0.id == selectedID }) {
             select(visible.first?.id)
         }
         // Vorschläge für die obersten vorbereiten, aber nur, wenn das Fenster offen ist
@@ -151,10 +182,13 @@ final class InboxController: ObservableObject {
 
     /// Im Hintergrund: neue Mails laden und für die neuesten offenen schon Antworten schreiben (je Mail einmal).
     func prepareInBackground() {
-        guard AppSettings.shared.prepareReplies, timer == nil, !refreshing else { return }
+        let settings = AppSettings.shared
+        // Auch ohne vorbereitete Antworten: die Terminsuche sieht neue Mails nur, wenn sie geladen werden
+        guard settings.prepareReplies || settings.appointmentDetect, timer == nil, !refreshing else { return }
         Task {
             let snap = await reload()
-            for c in snap.open.filter({ $0.channel == .mail && !done.contains(Self.doneKey($0)) }).prefix(6) { generate(c) }
+            guard settings.prepareReplies else { return }
+            for c in snap.open.filter({ $0.channel == .mail && !done.contains(Self.doneKey($0)) }).prefix(6) { prepare(c) }
         }
     }
 
@@ -162,14 +196,10 @@ final class InboxController: ObservableObject {
     /// geschrieben (wartet bis zu 12 s). nil, wenn die Mail nicht eindeutig zu finden ist.
     func preparedReply(before: String, after: String) async -> [InboxPrompt.Suggestion]? {
         if allConversations.isEmpty || Date().timeIntervalSince(loadedAt) > 120 { await reload() }
-        let header = MailMatch.header(after)
-        guard let c = MailMatch.best(in: allConversations, header: header, original: MailPrompt.original(after)),
-              !c.unanswered.isEmpty,
-              // Ohne geladenen Mailtext wäre die vorbereitete Antwort geraten: dann lieber aus dem Zitat schreiben
-              (c.messages.last(where: { !$0.isFromMe })?.text.count ?? 0) >= 20 else { return nil }
+        guard let c = replyTarget(after) else { return nil }
         let key = Self.key(c)
         if suggestions[key] == nil { generate(c) }
-        for _ in 0..<48 {
+        for _ in 0..<120 {
             if let list = suggestions[key], !list.isEmpty {
                 return list.map { InboxPrompt.Suggestion(label: $0.label, text: MailMatch.adapt($0.text, before: before)) }
             }
@@ -177,6 +207,41 @@ final class InboxController: ObservableObject {
             try? await Task.sleep(for: .milliseconds(250))
         }
         return nil
+    }
+
+    /// Die Unterhaltung, auf deren neueste zitierte Mail geantwortet wird. Eine geladene zählt nur, wenn genau diese
+    /// Mail dort die neueste ist (sonst käme die Antwort auf eine andere Mail mit demselben Betreff). Fehlt sie,
+    /// kommt der Verlauf aus dem Zitat und der Ton aus den eigenen Mails an diese Adresse.
+    private func replyTarget(_ after: String) -> Conversation? {
+        let quote = MailThread.conversation(after, myAddresses: myAddresses, myName: NSFullUserName())
+        let top = quote?.messages.last?.text ?? MailPrompt.original(after)
+        let known = MailMatch.best(in: allConversations, header: MailMatch.header(after), original: MailPrompt.original(after))
+        if let c = known, !c.unanswered.isEmpty, (c.messages.last(where: { !$0.isFromMe })?.text.count ?? 0) >= 20,
+           MailMatch.isNewest(c, quoted: top) { return c }
+        guard var c = quote else { return nil }
+        let same = known ?? allConversations.first { $0.channel == .mail && !c.handle.isEmpty && $0.handle.lowercased() == c.handle }
+        let own = ownTo[c.handle] ?? (same?.historyIsGeneral == false ? same?.ownHistory : nil) ?? []
+        c.ownHistory = own.isEmpty ? ownGeneral : own
+        c.historyIsGeneral = own.isEmpty
+        c.account = same?.account ?? ""
+        c.related = same?.related
+        if c.subject.isEmpty { c.subject = same?.subject ?? "" }
+        return c
+    }
+
+    /// Stichworte im Antwortfeld von Outlook, Apple Mail oder Gmail: fertige Mails daraus, im Ton mit dieser Person.
+    /// Lässt sich die zitierte Mail keiner Unterhaltung zuordnen, reicht das Zitat selbst.
+    func written(_ notes: String, after: String, name: String) async throws -> [InboxPrompt.Suggestion] {
+        if allConversations.isEmpty || Date().timeIntervalSince(loadedAt) > 120 { await reload() }
+        var c = replyTarget(after) ?? Conversation(channel: .mail, chatID: "field", name: name.isEmpty ? "?" : name, isGroup: false, handle: "", messages: [
+            InboxMessage(id: "q", sender: name, text: String(MailPrompt.original(after).prefix(4000)), date: Date(), isFromMe: false)], ownHistory: ownGeneral)
+        if c.chatID == "field" { c.historyIsGeneral = true }
+        return try await written(notes, for: c)
+    }
+
+    /// Eigene Mails als Vorbild, wenn sich die Mail unter dem Cursor gar nicht lesen lässt.
+    func mailStyle(for text: String) -> [String] {
+        MailStyle.examples(ownGeneral, question: text, language: InboxPrompt.language(of: text), address: nil, count: 2)
     }
 
     // MARK: Chats (WhatsApp, iMessage): vorbereiten, bevor der Chat offen ist
@@ -192,7 +257,7 @@ final class InboxController: ObservableObject {
 
     /// Nur die Chats neu lesen (ca. 0,6 s im Hintergrund), Mails bleiben wie sie sind.
     func refreshChats() async {
-        guard !DemoData.isOn, !chatsRefreshing else { return }
+        guard AppSettings.shared.chatsEnabled, !DemoData.isOn, !chatsRefreshing else { return }
         chatsRefreshing = true
         defer { chatsRefreshing = false }
         let stamp = Self.chatStamp()
@@ -202,18 +267,31 @@ final class InboxController: ObservableObject {
             if MessageSources.access(MessageSources.iMessageDB) == .ok { all += MessageSources.iMessages(names: names) }
             if MessageSources.access(MessageSources.whatsAppDB) == .ok { all += MessageSources.whatsApp(names: names) }
             var tones: [String: ToneProfile] = [:]
-            for c in all { tones[c.id] = ToneProfile.build(from: c.ownHistory) }
+            for c in all { tones[c.id] = ToneProfile.build(for: c) }
             return (all, tones)
         }.value
+        guard AppSettings.shared.chatsEnabled else { return }        // inzwischen ausgeschaltet
         allConversations = allConversations.filter { $0.channel == .mail } + chats
         tones.merge(newTones) { _, new in new }
         chatStamp = stamp
     }
 
+    /// Schalter "WhatsApp and Messages": Aus heißt, dass sofort nichts mehr davon im Speicher bleibt.
+    func chatsSwitched(_ on: Bool) {
+        chatStamp = nil
+        if !on {
+            allConversations.removeAll { $0.channel != .mail }
+            conversations.removeAll { $0.channel != .mail }
+            suggestions = suggestions.filter { $0.key.hasPrefix(Channel.mail.rawValue + ":") }
+            if selected == nil { select(conversations.first?.id) }
+        }
+        refresh()
+    }
+
     /// Alle paar Sekunden: haben sich die Chat-Datenbanken geändert? Dann neu lesen und für neue, unbeantwortete
     /// Nachrichten (letzte 3 Stunden) sofort Antworten schreiben. Je Nachricht nur einmal.
     func prepareChats() {
-        guard AppSettings.shared.assistantReplies, !DemoData.isOn, !chatsRefreshing else { return }
+        guard AppSettings.shared.chatsEnabled, AppSettings.shared.assistantReplies, !DemoData.isOn, !chatsRefreshing else { return }
         let stamp = Self.chatStamp()
         guard stamp != nil, stamp != chatStamp || allConversations.isEmpty else { return }
         Task {
@@ -224,12 +302,14 @@ final class InboxController: ObservableObject {
                     && (c.last?.date ?? .distantPast) > Date().addingTimeInterval(-3 * 3600)
                     && suggestions[Self.key(c)] == nil
             }.sorted { ($0.last?.date ?? .distantPast) > ($1.last?.date ?? .distantPast) }
-            for c in fresh.prefix(4) { generate(c) }
+            for c in fresh.prefix(4) { prepare(c) }
         }
     }
 
     /// Schnell: der offene Chat und, falls schon fertig, seine Antworten (ohne zu warten).
-    func chatPeek(screen: String, window: String) async -> (name: String, key: String, items: [InboxPrompt.Suggestion]?)? {
+    /// `skip`: der Chat ist bekannt, aber die letzte Nachricht geht in der Gruppe nicht an einen selbst. Dann soll auch
+    /// kein anderer Weg etwas vorschlagen.
+    func chatPeek(screen: String, window: String) async -> (name: String, key: String, items: [InboxPrompt.Suggestion]?, skip: Bool)? {
         guard !DemoData.isOn else { return nil }
         if allConversations.isEmpty { await refreshChats() }
         var match = ChatMatch.best(in: allConversations, screen: screen, window: window)
@@ -238,11 +318,20 @@ final class InboxController: ObservableObject {
             await refreshChats()
             match = ChatMatch.best(in: allConversations, screen: screen, window: window)
         }
-        guard let c = match, !c.unanswered.isEmpty else { return nil }
+        guard var c = match, !c.unanswered.isEmpty else { return nil }
+        let myNames = NSFullUserName().split(separator: " ").map(String.init)
+        // Kennung ohne bekannten Namen: auf dem Bildschirm steht, wer gemeint ist
+        if c.isGroup, let i = c.messages.indices.last, c.messages[i].addressed == nil,
+           case .incoming(let line)? = ReplyPrompt.lastMessage(in: screen) {
+            c.messages[i].addressed = ReplyPrompt.isForOther(line, screen: screen, myNames: myNames) ? .other : Addressing.mention(line, myNames: myNames)
+        }
+        if c.isGroup, Addressing.forMe(c, myNames: myNames).isEmpty {
+            return (c.name, "", nil, true)
+        }
         let key = Self.key(c)
         if suggestions[key] == nil, recentlyFailed(key) { return nil }
         if suggestions[key] == nil { generate(c) }
-        return (c.name, key, suggestions[key].flatMap { $0.isEmpty ? nil : $0 })
+        return (c.name, key, suggestions[key].flatMap { $0.isEmpty ? nil : $0 }, false)
     }
 
     /// Wartet (bis 45 s) auf die Antworten für einen Chat aus `chatPeek`.
@@ -257,7 +346,7 @@ final class InboxController: ObservableObject {
 
     /// Drei Antworten für den offenen Chat (für Aufrufer, die einfach warten wollen).
     func chatReplies(screen: String, window: String) async -> (name: String, items: [InboxPrompt.Suggestion])? {
-        guard let p = await chatPeek(screen: screen, window: window) else { return nil }
+        guard let p = await chatPeek(screen: screen, window: window), !p.skip else { return nil }
         if let items = p.items { return (p.name, items) }
         return await chatWait(key: p.key).map { (p.name, $0) }
     }
@@ -283,12 +372,27 @@ final class InboxController: ObservableObject {
 
     // MARK: Vorschläge
 
+    /// Schlüssel entsperrt oder Modell gewechselt: Vorschläge neu schreiben lassen.
+    func forgetSuggestions() {
+        suggestions.removeAll()
+        failedAt.removeAll()
+        prepareInBackground()
+    }
+
     func recentlyFailed(_ key: String) -> Bool {
         failedAt[key].map { Date().timeIntervalSince($0) < 120 } ?? false
     }
 
+    /// Im Voraus schreiben: niemand wartet darauf, beim Modell auf dem Gerät geht alles andere vor.
+    private func prepare(_ c: Conversation) {
+        // Schlüssel gesperrt: nicht auf Vorrat mit dem kleinen Modell schreiben, sonst liegen dessen Antworten später bereit
+        guard !assistant.keyIsLocked else { return }
+        ModelPriority.$current.withValue(.background) { ModelPriority.$tag.withValue(Self.key(c)) { generate(c) } }
+    }
+
     func generate(_ c: Conversation, force: Bool = false) {
         let key = Self.key(c)
+        if loading.contains(key), ModelPriority.current > .background { AppleIntelligence.raise(key) }
         guard force || suggestions[key] == nil, !loading.contains(key) else { return }
         guard force || !recentlyFailed(key) else { return }
         if DemoData.isOn, let canned = DemoData.suggestions[c.chatID] {
@@ -301,7 +405,17 @@ final class InboxController: ObservableObject {
             }
             return
         }
-        guard let llm = assistant.makeSmartLLM() ?? assistant.makeLLM() else {
+        let model = assistant.makeSmartLLM() ?? assistant.makeLLM()
+        // Nachfragen kann der Code selbst; das kleine Modell erfand dabei Fristen
+        if c.isFollowUp, model?.isSmall != false {
+            let list = FollowUp.replies(c, tone: tones[c.id] ?? ToneProfile.build(for: c), myName: DemoData.isOn ? "Alex Berger" : NSFullUserName())
+            if !list.isEmpty {
+                suggestions[key] = list
+                if selectedID == c.id, draft.isEmpty { draft = list[0].text }
+                return
+            }
+        }
+        guard let llm = model else {
             notice = "No model set up (Settings → AI model)."
             failedAt[key] = Date()
             lastError = "no AI model set up"
@@ -316,7 +430,7 @@ final class InboxController: ObservableObject {
             // Auch im Fenster zeigen (die Übersicht von Apple Mail hat bei neuen Mails oft noch keinen Text)
             if let j = conversations.firstIndex(where: { $0.id == c.id }) { conversations[j].messages = c.messages }
         }
-        let tone = tones[c.id] ?? ToneProfile.build(from: c.ownHistory)
+        let tone = tones[c.id] ?? ToneProfile.build(for: c)
         let question = c.unanswered.map(\.text).joined(separator: "\n")
         let calendar = assistant.calendar
         // Fragt jemand nach Zeit, ohne Tag ("Wann passt es Ihnen?"): freie Zeiten der nächsten Werktage
@@ -332,7 +446,8 @@ final class InboxController: ObservableObject {
             let prepared = await ChatImageLoader.prepare(c)
             let c = prepared.conversation
             let images = prepared.images
-            let user = InboxPrompt.user(c, tone: tone, myName: me, agenda: agenda, availability: availability, memory: memory)
+            let user = InboxPrompt.user(c, tone: tone, myName: me, agenda: agenda, availability: availability, memory: memory,
+                                        small: llm.isSmall)
             var raw: String?
             do {
                 raw = try await LLMInput.$images.withValue(images) {
@@ -357,6 +472,12 @@ final class InboxController: ObservableObject {
             }
             // Vorschläge, die Zeit anbieten, wo ein Termin ist, fliegen raus
             parsed = parsed.filter { !Agenda.conflicts($0.text, context: question, events: events) }
+            // Mails: Zahlen, Daten und Uhrzeiten müssen irgendwo stehen. Die eigenen Vorbild-Mails zählen nicht dazu.
+            if c.channel == .mail {
+                let known = (c.messages.map(\.text) + (c.related ?? []).map(\.text)
+                    + [c.subject, agenda, availability, memory, String(Calendar.current.component(.year, from: Date()))]).joined(separator: " ")
+                parsed = parsed.filter { ReplyPrompt.isGrounded($0.text, known: known, freeTimes: !availability.isEmpty) }
+            }
             self.loading.remove(key)
             if parsed.isEmpty {
                 self.failedAt[key] = Date()
@@ -388,6 +509,62 @@ final class InboxController: ObservableObject {
             try? await Task.sleep(for: .milliseconds(400))
         }
         return nil
+    }
+
+    // MARK: Aus Stichworten
+
+    /// Aus Stichworten die fertige Antwort schreiben, im Ton mit dieser Person. `draft`: was schon dasteht und geändert werden soll.
+    func written(_ notes: String, for c: Conversation, draft: String = "") async throws -> [InboxPrompt.Suggestion] {
+        guard let llm = assistant.makeSmartLLM() ?? assistant.makeLLM() else { throw ConnectorTools.ToolError(description: "No model set up (Settings → AI model).") }
+        let tone = tones[c.id] ?? ToneProfile.build(for: c), me = NSFullUserName()
+        // Nach Zeiten nur im Kalender schauen, wenn die Stichworte danach fragen ("schlag zwei Termine vor")
+        let wantsTimes = notes.range(of: #"(?i)\b(termine?|zeiten|slots?|times?|kalender|calendar|vorschlagen|vorschläge)\b"#, options: .regularExpression) != nil
+        let days = wantsTimes ? DateMentions.workdays(from: Date(), count: 5) : []
+        let availability = wantsTimes ? assistant.calendar.availability(days: days, question: notes) : ""
+        let memory = assistant.longMemory.recall(for: String(notes.suffix(300)), app: c.channel.label).text
+        let user = InboxPrompt.user(c, tone: tone, myName: me, agenda: "", availability: availability, memory: memory, small: llm.isSmall, notes: notes, draft: draft)
+        let raw = try await llm.complete(system: MailNotes.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
+        return InboxPrompt.finish(raw, conversation: c, tone: tone, myName: me)
+    }
+
+    /// Feld "Or say it in keywords" im Fenster: Das Ergebnis steht als Entwurf da und kommt als erste Karte dazu.
+    func write(_ notes: String) {
+        guard let c = selected, MailNotes.usable(notes) else { return }
+        let key = Self.key(c)
+        guard !loading.contains(key) else { return }
+        let suggested = suggestions[key]?.contains { $0.text == draft } ?? false
+        let edited = suggested || c.isFollowUp ? "" : draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        loading.insert(key)
+        notice = ""
+        Task {
+            var list: [InboxPrompt.Suggestion] = []
+            var problem = "No draft received, please try again."
+            if DemoData.isOn { try? await Task.sleep(for: .milliseconds(700)); list = DemoData.written }
+            else { do { list = try await written(notes, for: c, draft: edited) } catch { problem = error.localizedDescription } }
+            loading.remove(key)
+            guard !list.isEmpty else { notice = problem; return }
+            suggestions[key] = list
+            if selectedID == c.id { draft = list[0].text }
+        }
+    }
+
+    /// Als Entwurf in Outlook oder Apple Mail ablegen, dort weiterschreiben und selbst senden.
+    func saveDraft() {
+        guard let c = selected, !saving else { return }
+        let text = draft
+        saving = true
+        notice = "Saving draft…"
+        Task {
+            let r = await MessageSender.saveDraft(text, to: c)
+            saving = false
+            guard selectedID == c.id else { return }
+            let app = c.chatID.hasPrefix("applemail|") || c.chatID.hasPrefix(FollowUp.prefix + "apple|") ? "Apple Mail" : "Outlook"
+            switch r {
+            case .sent: notice = DemoData.isOn ? "Demo mode: nothing was saved." : "Saved in your drafts in \(app). Not sent."
+            case .pasteNeeded(let hint): notice = hint
+            case .failed(let why): notice = "Draft not saved: \(why)"
+            }
+        }
     }
 
     func use(_ index: Int) {
@@ -423,6 +600,7 @@ final class InboxController: ObservableObject {
             if let next { select(next) } else { selectedID = nil; draft = "" }
         }
         conversations.removeAll { $0.id == c.id }
+        followUps.removeAll { $0.id == c.id }
 
         let task = Task { () -> SendOutcome in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -434,13 +612,16 @@ final class InboxController: ObservableObject {
                 self.notice = DemoData.isOn ? "Demo mode: nothing was sent." : "Sent to \(c.name)."
                 if !DemoData.isOn { self.assistant.longMemory.recordAccepted(text: c.unanswered.last?.text ?? "", completion: text,
                                                          app: c.channel.label, usedIDs: []) }
+                // Nachgefasst: die alte Mail nicht noch einmal vorschlagen
+                if c.isFollowUp { self.done.insert(Self.doneKey(c)); if !DemoData.isOn { UserDefaults.standard.set(Array(self.done), forKey: "inboxDone") } }
                 return .sent
             case .pasteNeeded(let hint):
                 self.notice = hint
                 return .needsPaste(hint)
             case .failed(let why):
                 self.notice = "Not sent: \(why)"
-                if !self.conversations.contains(where: { $0.id == c.id }) { self.conversations.insert(c, at: 0) }
+                if c.isFollowUp { if !self.followUps.contains(where: { $0.id == c.id }) { self.followUps.insert(c, at: 0) } }
+                else if !self.conversations.contains(where: { $0.id == c.id }) { self.conversations.insert(c, at: 0) }
                 return .failed(why)
             }
         }
@@ -473,6 +654,7 @@ final class InboxController: ObservableObject {
         if !DemoData.isOn { UserDefaults.standard.set(Array(done), forKey: "inboxDone") }
         let i = conversations.firstIndex { $0.id == c.id } ?? 0
         conversations.removeAll { $0.id == c.id }
+        followUps.removeAll { $0.id == c.id }
         if selectedID == c.id { select(conversations.indices.contains(i) ? conversations[i].id : conversations.last?.id) }
     }
 }
@@ -489,7 +671,7 @@ final class InboxWindowController: NSObject, NSWindowDelegate {
     }
 
     func toggle() {
-        if let w = window, w.isVisible, NSApp.isActive, w.isKeyWindow { w.orderOut(nil); controller.stop(); return }
+        if let w = window, w.isVisible, NSApp.isActive, w.isKeyWindow { w.close(); return }
         show()
     }
 
@@ -506,13 +688,13 @@ final class InboxWindowController: NSObject, NSWindowDelegate {
             w.minSize = NSSize(width: 860, height: 520)
             w.contentView = NSHostingView(rootView: InboxView(model: controller))
             w.center()
+            w.backgroundColor = Look.baseNS
             w.setFrameAutosaveName("AttachBarInbox")
             w.delegate = self
             window = w
         }
         controller.start()
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window { AppWindows.shared.present(window, stepsAside: true) }
     }
 
     func windowWillClose(_ notification: Notification) { controller.stop() }
@@ -520,26 +702,14 @@ final class InboxWindowController: NSObject, NSWindowDelegate {
 
 // MARK: - Ansicht
 
-/// Seitenleisten-Material wie in Mail und Nachrichten.
-struct SidebarMaterial: NSViewRepresentable {
-    @Environment(\.blurWithinWindow) private var withinWindow
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .sidebar
-        v.blendingMode = withinWindow ? .withinWindow : .behindWindow
-        v.state = .followsWindowActiveState
-        return v
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
 struct InboxView: View {
     @ObservedObject var model: InboxController
     @ObservedObject var compose: ComposeModel
     @ObservedObject var appointments: AppointmentController
     @State private var filter: Channel?
     @State private var showAppointments = true
+    @State private var showInfo = false
+    @State private var notes = ""
 
     init(model: InboxController) {
         self.model = model
@@ -556,16 +726,17 @@ struct InboxView: View {
         HStack(spacing: 0) {
             sidebar
                 .frame(width: 330)
-                .background(SidebarMaterial().ignoresSafeArea())
-            Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1).ignoresSafeArea()
+                .background(Backdrop(side: true).ignoresSafeArea())
+            Rectangle().fill(Look.line).frame(width: 1).ignoresSafeArea()
             Group {
                 if compose.open { ComposeView(model: compose) } else { detail }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+            .background(Backdrop().ignoresSafeArea())
         }
         .frame(minWidth: 860, minHeight: 520)
         .overlay(alignment: .bottom) { pendingBar }
+        .tint(Look.violet)
     }
 
     // MARK: Seitenleiste
@@ -584,28 +755,38 @@ struct InboxView: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Inbox").font(.system(size: 26, weight: .bold, design: .rounded))
-                if !model.conversations.isEmpty {
-                    Text("\(model.conversations.count)")
+                if waitingCount > 0 {
+                    Text("\(waitingCount)")
                         .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                         .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
-                        .foregroundStyle(Color.accentColor)
+                        .background(Capsule().fill(Look.violet.opacity(0.18)))
+                        .foregroundStyle(Look.violetText)
                 }
             }
             .padding(.horizontal, 18).padding(.top, 4)
-            Text(model.conversations.isEmpty ? "Nothing waiting for you" : "Waiting for your reply")
+            Text(waitingCount == 0 ? "Nothing waiting for you" : "Waiting for your reply")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
                 .padding(.horizontal, 19).padding(.top, 1)
 
-            filters.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
+            // Nur Mails: Es gibt nichts zu filtern
+            if model.conversations.contains(where: { $0.channel != .mail }) { filters.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8) }
+            else { Spacer().frame(height: 12) }
 
             ScrollView {
                 if !appointments.pending.isEmpty { appointmentSection.padding(.horizontal, 10).padding(.bottom, 8) }
                 LazyVStack(spacing: 2) {
-                    ForEach(shown) { c in
-                        row(c)
-                            .contentShape(Rectangle())
-                            .onTapGesture { compose.open = false; model.select(c.id) }
+                    let info = shown.filter(MailTriage.isJustInfo)
+                    ForEach(shown.filter { c in !info.contains { $0.id == c.id } }) { c in tappable(c) }
+                    if !model.followUps.isEmpty, filter == nil || filter == .mail {
+                        sectionTitle("Waiting for them", "hourglass", model.followUps.count, help: "You asked something in these mails and nobody has answered yet")
+                        ForEach(model.followUps) { c in tappable(c) }
+                    }
+                    if !info.isEmpty {
+                        Button { withAnimation(.snappy(duration: 0.2)) { showInfo.toggle() } } label: {
+                            sectionTitle("Just for your information", "info.circle", info.count, open: showInfo, help: "Mails that ask nothing of you")
+                        }
+                        .buttonStyle(.plain)
+                        if showInfo { ForEach(info) { c in tappable(c) } }
                     }
                     if shown.isEmpty, !model.conversations.isEmpty {
                         Text("Nothing open here.").font(.callout).foregroundStyle(.secondary).padding(.top, 30)
@@ -616,15 +797,35 @@ struct InboxView: View {
         }
     }
 
+    private func tappable(_ c: Conversation) -> some View {
+        row(c).contentShape(Rectangle()).onTapGesture { compose.open = false; model.select(c.id) }
+    }
+
+    private func sectionTitle(_ title: String, _ symbol: String, _ n: Int, open: Bool? = nil, help: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(Look.violetText)
+            Text(title)
+            Text("\(n)").foregroundStyle(.secondary)
+            Spacer()
+            if let open { Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary) }
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
+        .contentShape(Rectangle())
+        .help(help)
+    }
+
+    private var waitingCount: Int { model.conversations.filter { !MailTriage.isJustInfo($0) }.count }
+
     private var appointmentSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation(.snappy(duration: 0.2)) { showAppointments.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "calendar.badge.plus").foregroundStyle(Color.accentColor)
+                    Image(systemName: "calendar.badge.plus").foregroundStyle(Look.violetText)
                     Text("Appointments to add").font(.system(size: 12, weight: .semibold))
                     Text("\(appointments.pending.count)").font(.system(size: 11, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.18))).foregroundStyle(Color.accentColor)
+                        .background(Capsule().fill(Look.violet.opacity(0.18))).foregroundStyle(Look.violetText)
                     Spacer()
                     Image(systemName: showAppointments ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -667,7 +868,7 @@ struct InboxView: View {
             .lineLimit(1).fixedSize()
             .font(.system(size: 12, weight: .medium))
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(on ? Color.accentColor : Color.primary.opacity(0.07)))
+            .background(Capsule().fill(on ? AnyShapeStyle(Look.accent) : AnyShapeStyle(Look.tint.opacity(0.10))))
             .foregroundStyle(on ? Color.white : Color.primary)
         }
         .buttonStyle(.plain)
@@ -675,7 +876,7 @@ struct InboxView: View {
 
     private func row(_ c: Conversation) -> some View {
         let selected = c.id == model.selectedID && !compose.open
-        let preview = (c.channel == .mail ? (c.unanswered.last?.text ?? "") : c.unanswered.map(\.text).joined(separator: " · "))
+        let preview = (c.isFollowUp ? (c.last?.text ?? "") : c.channel == .mail ? (c.unanswered.last?.text ?? "") : c.unanswered.map(\.text).joined(separator: " · "))
             .replacingOccurrences(of: "\n", with: " ")
         return HStack(alignment: .top, spacing: 11) {
             Avatar(name: c.name, size: 38, channel: c.channel, group: c.isGroup)
@@ -683,7 +884,7 @@ struct InboxView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(c.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
                     Spacer(minLength: 6)
-                    Text(c.waitingSince.map { Inbox.waitingLabel($0) } ?? "")
+                    Text((c.isFollowUp ? c.last?.date : c.waitingSince).map { Inbox.waitingLabel($0) } ?? "")
                         .font(.system(size: 11.5))
                         .foregroundStyle(selected ? Color.white.opacity(0.75) : Color.secondary)
                 }
@@ -699,7 +900,7 @@ struct InboxView: View {
         .foregroundStyle(selected ? Color.white : Color.primary)
         .padding(.horizontal, 10).padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(selected ? Color.accentColor : Color.clear))
+            .fill(selected ? AnyShapeStyle(Look.accent) : AnyShapeStyle(Color.clear)))
     }
 
     // MARK: Unterhaltung
@@ -727,12 +928,12 @@ struct InboxView: View {
                     .font(.system(size: 19, weight: .bold)).lineLimit(1)
                 HStack(spacing: 6) {
                     Text(c.name).fontWeight(.medium)
-                    if c.channel == .mail, !c.handle.isEmpty { Text(c.handle).foregroundStyle(.tertiary) }
+                    if c.channel == .mail, !c.handle.isEmpty { Text(c.handle).foregroundStyle(Look.faint) }
                     if c.channel != .mail { Text("· \(c.channel.label)") }
                     if !c.others.isEmpty {
                         Text("+\(c.others.count)").help(c.others.joined(separator: ", "))
                             .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.primary.opacity(0.08)))
+                            .background(Capsule().fill(Look.tint.opacity(0.08)))
                     }
                 }
                 .font(.system(size: 12.5)).foregroundStyle(.secondary).lineLimit(1)
@@ -742,8 +943,8 @@ struct InboxView: View {
                 Label(t.summary, systemImage: "waveform")
                     .font(.system(size: 11.5, weight: .medium))
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.12)))
-                    .foregroundStyle(Color.accentColor)
+                    .background(Capsule().fill(Look.violet.opacity(0.12)))
+                    .foregroundStyle(Look.violetText)
                     .lineLimit(1)
                     .help("How you write to \(c.name), learned from \(t.sampleCount) of your messages")
             }
@@ -774,14 +975,15 @@ struct InboxView: View {
     private func composer(_ c: Conversation) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             suggestions(c)
+            if c.channel == .mail, !c.isFollowUp { notesField(c) }
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    Text("To").foregroundStyle(.tertiary)
+                    Text("To").foregroundStyle(Look.faint)
                     Text(c.name).fontWeight(.medium)
                     if !c.others.isEmpty { Text("and \(c.others.count) more").foregroundStyle(.secondary) }
                     if c.channel == .mail, !c.account.isEmpty {
                         Spacer()
-                        Text("from \(c.account)").foregroundStyle(.tertiary)
+                        Text("from \(c.account)").foregroundStyle(Look.faint)
                     }
                 }
                 .font(.system(size: 12))
@@ -798,23 +1000,46 @@ struct InboxView: View {
                     }
                     Spacer()
                     Button { model.markDone() } label: { Label("Done", systemImage: "checkmark") }
-                        .buttonStyle(.bordered).controlSize(.large)
+                        .buttonStyle(SoftButton(large: true))
                         .keyboardShortcut("d", modifiers: .command)
                         .help("Remove from the list without replying (⌘D). Comes back when something new arrives.")
+                    if c.channel == .mail {
+                        Button { model.saveDraft() } label: { Label("Save as Draft", systemImage: "tray.and.arrow.down") }
+                            .buttonStyle(SoftButton(large: true))
+                            .help("Puts this text into your drafts in Outlook or Apple Mail. Nothing is sent.")
+                            .disabled(model.saving || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                     Button { model.send() } label: {
                         Label("Send", systemImage: "paperplane.fill").padding(.horizontal, 6)
                     }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(AccentButton(large: true))
                     .keyboardShortcut(.return, modifiers: .command)
                     .help("Send (⌘↩), can be undone for 5 seconds")
                     .disabled(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.pending != nil)
                 }
                 .padding(.horizontal, 12).padding(.bottom, 10).padding(.top, 4)
             }
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.1)))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Look.field))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Look.tint.opacity(0.1)))
             .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
         }
+    }
+
+    /// Stichworte tippen, fertige Mail bekommen.
+    private func notesField(_ c: Conversation) -> some View {
+        let busy = model.loading.contains(InboxController.key(c))
+        func go() { guard !busy, MailNotes.usable(notes) else { return }; model.write(notes); notes = "" }
+        return HStack(spacing: 8) {
+            Image(systemName: "text.badge.checkmark").font(.system(size: 13, weight: .medium)).foregroundStyle(Brand.gradient)
+            TextField("Or just say it in keywords: yes, but only from 3 pm, ask for the slides", text: $notes)
+                .textFieldStyle(.plain).font(.system(size: 13)).onSubmit(go)
+            Button("Write it", action: go).buttonStyle(SoftButton()).disabled(busy || !MailNotes.usable(notes))
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Look.violet.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Look.violet.opacity(0.22)))
+        .help("AttachBar turns your keywords into the finished mail, in your tone. You can also ask for changes: shorter, more formal.")
+        .onChange(of: c.id) { _, _ in notes = "" }
     }
 
     private func suggestions(_ c: Conversation) -> some View {
@@ -827,7 +1052,7 @@ struct InboxView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Brand.gradient)
-                    Text("Suggested replies").font(.system(size: 12, weight: .semibold))
+                    Text(c.isFollowUp ? "Friendly reminders" : "Suggested replies").font(.system(size: 12, weight: .semibold))
                     Text(busy ? "writing in your tone…" : "in your tone with \(c.name.split(separator: " ").first.map(String.init) ?? c.name)")
                         .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 0)
@@ -848,7 +1073,7 @@ struct InboxView: View {
                     Button { model.generate(c, force: true) } label: {
                         Label("Suggest replies", systemImage: "sparkles")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SoftButton())
                     Spacer(minLength: 0)
                 }
             }
@@ -862,20 +1087,20 @@ struct InboxView: View {
                 let left = max(0, Int(ceil(p.deadline.timeIntervalSince(ctx.date))))
                 HStack(spacing: 12) {
                     ZStack {
-                        Circle().stroke(Color.primary.opacity(0.15), lineWidth: 2.5)
+                        Circle().stroke(Look.tint.opacity(0.15), lineWidth: 2.5)
                         Circle().trim(from: 0, to: CGFloat(left) / 5)
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .stroke(Look.violet, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text("\(left)").font(.system(size: 10, weight: .bold).monospacedDigit())
                     }
                     .frame(width: 22, height: 22)
                     Text(left > 0 ? "Sending: “\(p.text.prefix(50))…”" : "Sending…").lineLimit(1)
-                    Button("Undo") { model.undo() }.keyboardShortcut(.cancelAction).buttonStyle(.borderedProminent)
+                    Button("Undo") { model.undo() }.keyboardShortcut(.cancelAction).buttonStyle(AccentButton())
                 }
                 .font(.system(size: 13))
                 .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
                 .background(Capsule().fill(.regularMaterial))
-                .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+                .overlay(Capsule().stroke(Look.tint.opacity(0.08)))
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                 .padding(.bottom, 22)
             }
@@ -885,28 +1110,29 @@ struct InboxView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
-            let blocked = model.access.values.contains(.noPermission)
+            let blocked = model.access.contains { $0.value == .noPermission && ($0.key != .mail || GraphMail.accounts.isEmpty) }
+            let chats = AppSettings.shared.chatsEnabled
             Image(systemName: blocked ? "lock.shield" : "checkmark.seal.fill")
                 .font(.system(size: 52, weight: .light))
                 .foregroundStyle(blocked ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(Brand.gradient))
             if blocked {
                 Text("AttachBar needs Full Disk Access").font(.title3.bold())
-                Text("This lets AttachBar read WhatsApp, iMessage, and Apple Mail on this Mac. None of it leaves your Mac, except the one conversation you see suggestions for.")
+                Text("This lets AttachBar read \(chats ? "Apple Mail, WhatsApp and Messages" : "Apple Mail") on this Mac. None of it leaves your Mac, except the one conversation you see suggestions for.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 420)
                 Button("Open System Settings") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(AccentButton())
                 Text("Add AttachBar there and turn it on, then reload here.").font(.caption).foregroundStyle(.secondary)
             } else if model.refreshing {
                 ProgressView()
-                Text("Loading messages…").foregroundStyle(.secondary)
+                Text(chats ? "Loading messages…" : "Loading mails…").foregroundStyle(.secondary)
             } else {
                 Text("All caught up").font(.system(size: 22, weight: .bold, design: .rounded))
-                Text(model.notice.isEmpty ? "New messages appear here automatically." : model.notice)
+                Text(model.notice.isEmpty ? "New mails that need an answer appear here automatically." : model.notice)
                     .foregroundStyle(.secondary)
                 Button { compose.start() } label: { Label("New Message", systemImage: "square.and.pencil") }
-                    .buttonStyle(.bordered).controlSize(.large).padding(.top, 6)
+                    .buttonStyle(SoftButton(large: true)).padding(.top, 6)
             }
         }
         .padding(40)
@@ -925,7 +1151,7 @@ struct IconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 28, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hover ? 0.08 : 0)))
+                .background(RoundedRectangle(cornerRadius: 7).fill(Look.tint.opacity(hover ? 0.08 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -987,7 +1213,7 @@ struct ChannelBadge: View {
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Circle().fill(color))
-            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: size < 24 ? 2 : 0))
+            .overlay(Circle().stroke(Look.base, lineWidth: size < 24 ? 2 : 0))
     }
 }
 
@@ -1005,7 +1231,7 @@ struct MailCard: View {
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             if message.text.isEmpty {
-                Text("Loading content…").font(.system(size: 13)).foregroundStyle(.tertiary).italic()
+                Text("Loading content…").font(.system(size: 13)).foregroundStyle(Look.faint).italic()
             } else {
                 Text(message.text)
                     .font(.system(size: 13)).lineSpacing(2.5)
@@ -1016,8 +1242,8 @@ struct MailCard: View {
         .padding(14)
         .frame(maxWidth: 720, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(message.isFromMe ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.045)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.06)))
+            .fill(message.isFromMe ? Look.violet.opacity(0.1) : Look.tint.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Look.tint.opacity(0.06)))
         .frame(maxWidth: .infinity, alignment: message.isFromMe ? .trailing : .leading)
     }
 }
@@ -1041,10 +1267,10 @@ struct Bubble: View {
                         .foregroundStyle(message.isFromMe ? Color.white : Color.primary)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(message.isFromMe ? Color.accentColor : Color.primary.opacity(0.08)))
+                            .fill(message.isFromMe ? Look.violet : Look.tint.opacity(0.08)))
                 }
                 Text(message.date.formatted(date: .omitted, time: .shortened))
-                    .font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                    .font(.system(size: 10.5)).foregroundStyle(Look.faint)
             }
             if !message.isFromMe { Spacer(minLength: 80) }
         }
@@ -1061,7 +1287,7 @@ struct ChatThumbnail: View {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
             } else {
-                RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.06)).frame(width: 160, height: 120)
+                RoundedRectangle(cornerRadius: 12).fill(Look.tint.opacity(0.06)).frame(width: 160, height: 120)
             }
         }
         .frame(maxWidth: 220, maxHeight: 220)
@@ -1151,7 +1377,7 @@ final class ComposeModel: ObservableObject {
                                  context: context(name: e.name, address: e.value)))
             }
         }
-        for e in names.entries where !e.isEmail {
+        for e in names.entries where !e.isEmail && AppSettings.shared.chatsEnabled {
             let digits = "+" + e.value.filter(\.isNumber).replacingOccurrences(of: "^00", with: "", options: .regularExpression)
             guard seen.insert("whatsapp:" + digits).inserted, digits.count >= 9 else { continue }
             out.append(.init(name: e.name, address: digits, channel: .whatsapp, context: ""))
@@ -1264,7 +1490,7 @@ struct ComposeView: View {
             HStack {
                 Text("New Message").font(.system(size: 22, weight: .bold, design: .rounded))
                 Spacer()
-                Button("Close") { model.open = false }.keyboardShortcut(.cancelAction).buttonStyle(.bordered)
+                Button("Close") { model.open = false }.keyboardShortcut(.cancelAction).buttonStyle(SoftButton())
             }
             // Empfänger
             VStack(alignment: .leading, spacing: 4) {
@@ -1291,7 +1517,7 @@ struct ComposeView: View {
                                         Text(c.address + (c.account.isEmpty ? "" : "  ·  from \(c.account)"))
                                             .font(.caption).foregroundStyle(.secondary)
                                         if !c.context.isEmpty {
-                                            Text(c.context).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                                            Text(c.context).font(.caption2).foregroundStyle(Look.faint).lineLimit(1)
                                         }
                                     }
                                     Spacer()
@@ -1303,8 +1529,8 @@ struct ComposeView: View {
                         }
                         if model.matches.isEmpty { Text("No one found").font(.caption).foregroundStyle(.secondary).padding(6) }
                     }
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Look.tint.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Look.tint.opacity(0.08)))
                 }
             }
             // Anliegen
@@ -1316,7 +1542,7 @@ struct ComposeView: View {
                         .focused($focus, equals: .topic)
                         .onSubmit { model.draft() }
                     Button { model.draft() } label: { Label("Draft", systemImage: "sparkles") }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .buttonStyle(AccentButton(large: true))
                         .disabled(model.to == nil || model.busy)
                 }
             }
@@ -1332,13 +1558,13 @@ struct ComposeView: View {
                     .frame(minHeight: 160)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.1)))
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Look.field))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Look.tint.opacity(0.1)))
                     .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
                     .focused($focus, equals: .text)
                 HStack(spacing: 6) {
                     ForEach([("Shorter", "Kürzer"), ("More Formal", "Förmlicher"), ("More Casual", "Lockerer"), ("In English", "Auf Englisch"), ("Suggest Times", "Termine vorschlagen")], id: \.0) { a in
-                        Button(a.0) { model.draft(adjust: a.1) }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).disabled(model.busy || model.text.isEmpty)
+                        Button(a.0) { model.draft(adjust: a.1) }.buttonStyle(SoftButton()).disabled(model.busy || model.text.isEmpty)
                     }
                     Spacer()
                     if !model.toneSummary.isEmpty {
@@ -1358,7 +1584,7 @@ struct ComposeView: View {
                 } else {
                     Button { model.send() } label: { Label("Send", systemImage: "paperplane.fill").padding(.horizontal, 6) }
                         .keyboardShortcut(.return, modifiers: .command)
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .buttonStyle(AccentButton(large: true))
                         .disabled(model.to == nil || model.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -1374,8 +1600,8 @@ struct FieldBox: ViewModifier {
         content
             .font(.system(size: 13.5))
             .padding(.horizontal, 11).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Color.primary.opacity(0.12)))
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Look.field))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Look.tint.opacity(0.12)))
     }
 }
 
@@ -1383,8 +1609,7 @@ struct FieldBox: ViewModifier {
 // MARK: - Look
 
 enum Brand {
-    static let gradient = LinearGradient(colors: [Color(red: 0.42, green: 0.36, blue: 1.0), Color(red: 0.16, green: 0.62, blue: 1.0)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let gradient = Look.shine
 }
 
 /// One suggested reply: number, short label, first lines. Selected = what is in the editor.
@@ -1402,7 +1627,7 @@ struct SuggestionCard: View {
                     Text("⌘\(index + 1)")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(selected ? Color.white.opacity(0.18) : Color.primary.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 4).fill(selected ? Color.white.opacity(0.18) : Look.tint.opacity(0.08)))
                     Text(suggestion.label).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                     if selected { Image(systemName: "checkmark.circle.fill").font(.system(size: 12)) }
@@ -1415,11 +1640,11 @@ struct SuggestionCard: View {
             .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? Color.accentColor.opacity(0.10) : Color.primary.opacity(hover ? 0.07 : 0.04)))
+                .fill(selected ? Look.violet.opacity(0.10) : Look.tint.opacity(hover ? 0.07 : 0.04)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(selected ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(Color.primary.opacity(0.08)),
+                .strokeBorder(selected ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(Look.tint.opacity(0.08)),
                               lineWidth: selected ? 1.5 : 1))
-            .shadow(color: selected ? Color.accentColor.opacity(0.18) : .clear, radius: 8, y: 2)
+            .shadow(color: selected ? Look.violet.opacity(0.18) : .clear, radius: 8, y: 2)
             .scaleEffect(hover && !selected ? 1.01 : 1)
             .contentShape(Rectangle())
         }
@@ -1440,7 +1665,7 @@ struct ShimmerCard: View {
             RoundedRectangle(cornerRadius: 3).frame(height: 8)
             RoundedRectangle(cornerRadius: 3).frame(width: 90, height: 8)
         }
-        .foregroundStyle(Color.primary.opacity(0.08))
+        .foregroundStyle(Look.tint.opacity(0.08))
         .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
         .padding(10)
         .overlay(
@@ -1451,8 +1676,8 @@ struct ShimmerCard: View {
             }
             .mask(RoundedRectangle(cornerRadius: 12, style: .continuous))
         )
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Look.tint.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Look.tint.opacity(0.06)))
         .onAppear {
             withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false).delay(delay)) { phase = 1.4 }
         }

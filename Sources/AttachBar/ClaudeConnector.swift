@@ -72,7 +72,7 @@ final class ConnectorServer: @unchecked Sendable {
 
     func start() {
         let path = ConnectorSocket.path
-        try? FileManager.default.createDirectory(at: AppSettings.supportDir, withIntermediateDirectories: true)
+        try? AppSettings.prepareSupportDir()
         unlink(path)
         fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return }
@@ -86,6 +86,13 @@ final class ConnectorServer: @unchecked Sendable {
         src.setEventHandler { [weak self] in self?.accept() }
         src.resume()
         source = src
+    }
+
+    func stop() {
+        source?.cancel()
+        source = nil
+        if fd >= 0 { close(fd); fd = -1 }
+        unlink(ConnectorSocket.path)
     }
 
     private func accept() {
@@ -128,9 +135,9 @@ final class ConnectorTools {
     nonisolated(unsafe) static let tools: [[String: Any]] = [
         [
             "name": "list_unanswered",
-            "description": "List the user's chats (WhatsApp, iMessage) where the last message came from someone else and still needs a reply. Groups only appear when the user is named. Returns id, channel, name, how long they wait, the unanswered messages and how the user usually writes to this person (tone).",
+            "description": "List the user's mails (Apple Mail, Microsoft 365) and, if turned on in AttachBar, chats (WhatsApp, iMessage) where the last message came from someone else and still needs a reply. Groups only appear when the user is named. Returns id, channel, name, how long they wait, the unanswered messages and how the user usually writes to this person (tone).",
             "inputSchema": ["type": "object", "properties": [
-                "channel": ["type": "string", "enum": ["whatsapp", "imessage"], "description": "Only this channel"],
+                "channel": ["type": "string", "enum": ["mail", "whatsapp", "imessage"], "description": "Only this channel"],
                 "limit": ["type": "integer", "description": "Max conversations (default 15)"],
             ]],
         ],
@@ -160,7 +167,7 @@ final class ConnectorTools {
         ],
         [
             "name": "send_reply",
-            "description": "Send a message as the user in this conversation (WhatsApp or iMessage). AttachBar shows a 5-second undo bar before it goes out. Only call this after the user has approved the exact text. Write in the user's tone from get_conversation. Never include placeholders.",
+            "description": "Send a message as the user in this conversation (mail, WhatsApp or iMessage). AttachBar shows a 5-second undo bar before it goes out. Only call this after the user has approved the exact text. Write in the user's tone from get_conversation. Never include placeholders.",
             "inputSchema": ["type": "object", "properties": [
                 "id": ["type": "string"],
                 "text": ["type": "string", "description": "Exact message text"],
@@ -273,7 +280,7 @@ final class ConnectorTools {
         let wantsImages = (args["images"] as? Bool) ?? true
         let prepared = await ChatImageLoader.prepare(found, withImages: wantsImages)
         let c = prepared.conversation
-        let tone = model.tones[c.id] ?? ToneProfile.build(from: c.ownHistory)
+        let tone = model.tones[c.id] ?? ToneProfile.build(for: c)
         let text = json([
             "id": c.id, "channel": c.channel.label, "name": c.name, "isGroup": c.isGroup,
             "messages": c.messages.suffix(limit).map { m -> [String: Any] in
@@ -327,7 +334,7 @@ enum MCPBridge {
                     "capabilities": ["tools": ["listChanged": false]],
                     "serverInfo": ["name": "attachbar", "title": "AttachBar", "version": "1.0"],
                     "instructions": """
-                    AttachBar connects the user's own Mac messages (WhatsApp, iMessage) and their on-device memory. \
+                    AttachBar connects the user's own mails and messages on this Mac (WhatsApp and iMessage only if turned on in AttachBar's settings) and their on-device memory. \
                     To help with replies: list_unanswered, then get_conversation for the tone profile, real \
                     examples and any photos or screenshots that were sent, draft in exactly that style, show the draft to the user, and only after their OK \
                     call send_reply. The user can still undo within 5 seconds.

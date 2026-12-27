@@ -17,6 +17,7 @@ final class SetupController: ObservableObject {
     @Published var hasMessageDBs = false
     @Published var calendar = false
     @Published var contacts = false
+    @Published var notifications = false
     /// Konten, aus denen die Kalender-App Termine hat (iCloud, Google, Exchange …), nur lokal angezeigt.
     @Published var calendarAccounts: [String] = []
     @Published var keyDraft = ""
@@ -43,10 +44,13 @@ final class SetupController: ObservableObject {
     func refresh() {
         accessibility = Permissions.isTrusted
         let im = MessageSources.access(MessageSources.iMessageDB), wa = MessageSources.access(MessageSources.whatsAppDB)
-        hasMessageDBs = im != .missing || wa != .missing
-        diskAccess = im == .ok || wa == .ok
+        let mail = AppleMail.access()
+        hasMessageDBs = mail != .missing || (settings.chatsEnabled && (im != .missing || wa != .missing))
+        // Ein Recht für alles: Lässt sich eine der Quellen lesen, ist es erteilt
+        diskAccess = mail == .ok || im == .ok || wa == .ok
         calendar = EKEventStore.authorizationStatus(for: .event) == .fullAccess
         contacts = CNContactStore.authorizationStatus(for: .contacts) == .authorized
+        Task { let ok = await Notifier.shared.access() == .granted; if ok != notifications { notifications = ok } }
         if calendar, step == .connect {
             let names = Set(EKEventStore().calendars(for: .event).compactMap { c -> String? in
                 guard let s = c.source, s.sourceType != .birthdays, s.sourceType != .subscribed else { return nil }
@@ -81,6 +85,13 @@ final class SetupController: ObservableObject {
         } else { open("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") }
     }
 
+    func requestNotifications() {
+        Task {
+            if await Notifier.shared.access() == .denied { open("x-apple.systempreferences:com.apple.Notifications-Settings.extension") }
+            else { await Notifier.shared.requestAccess(); refresh() }
+        }
+    }
+
     func requestContacts() {
         if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
             CNContactStore().requestAccess(for: .contacts) { _, _ in
@@ -94,7 +105,7 @@ final class SetupController: ObservableObject {
     /// Liest die eigenen Nachrichten und fasst den Schreibstil zusammen (alles auf dem Mac).
     func startLearning() {
         guard learn == .idle || { if case .failed = learn { return true }; return false }() else { return }
-        withAnimation { learn = .running("Reading your chats and mails…") }
+        withAnimation { learn = .running("Reading your sent mails…") }
         Task {
             let all = await loadConversations()
             withAnimation { learn = .running("Learning how you write…") }
@@ -148,8 +159,7 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         }
         if let step { model.step = step }
         model.startWatching()
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window { AppWindows.shared.present(window, stepsAside: false) }
     }
 
     func windowWillClose(_ notification: Notification) { model.stopWatching() }
@@ -188,7 +198,8 @@ struct SetupView: View {
             footer.padding(.horizontal, 28).padding(.bottom, 22)
         }
         .frame(width: 620, height: 600)
-        .background(VisualEffectBackground())
+        .background(Backdrop().ignoresSafeArea())
+        .tint(Look.violet)
     }
 
     private var dots: some View {
@@ -196,7 +207,7 @@ struct SetupView: View {
             ForEach(SetupController.Step.allCases, id: \.self) { s in
                 Capsule()
                     .fill(s == model.step ? AnyShapeStyle(LinearGradient(colors: Array(Glow.colors.prefix(3)), startPoint: .leading, endPoint: .trailing))
-                                          : AnyShapeStyle(Color.primary.opacity(s.rawValue < model.step.rawValue ? 0.35 : 0.12)))
+                                          : AnyShapeStyle(Look.tint.opacity(s.rawValue < model.step.rawValue ? 0.35 : 0.12)))
                     .frame(width: s == model.step ? 22 : 7, height: 7)
             }
         }
@@ -204,10 +215,14 @@ struct SetupView: View {
 
     private func title(_ icon: String, _ text: String, _ sub: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(LinearGradient(colors: Array(Glow.colors.prefix(4)), startPoint: .topLeading, endPoint: .bottomTrailing))
-                .padding(.top, 26)
+            Group {
+                if icon == "logo" { AppLogo(size: 60) } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 34, weight: .medium))
+                        .foregroundStyle(LinearGradient(colors: Array(Glow.colors.prefix(4)), startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+            }
+            .padding(.top, icon == "logo" ? 10 : 26)
             Text(text).font(.system(size: 24, weight: .bold))
             Text(sub).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -219,20 +234,20 @@ struct SetupView: View {
     // 1. Willkommen
     private var welcome: some View {
         VStack(spacing: 0) {
-            title("sparkles", "Welcome to AttachBar", "A writing assistant for your Mac that writes like you, in every app.\nSetup takes about two minutes.")
+            title("logo", "Welcome to AttachBar", "Answers your mails the way you write, and helps in every other app too.\nSetup takes about two minutes.")
             VStack(alignment: .leading, spacing: 12) {
-                feature("arrow.right.to.line", "Complete anything", "Gray suggestions after the cursor. ⇥ accepts, esc hides.")
-                feature("bubble.left.and.bubble.right", "Replies in your tone", "Three replies right in WhatsApp and Messages, written the way you write with that person.")
-                feature("tray.full", "Message Center", "Everything waiting for an answer, from chats and mail, in one place (⌥⌘M).")
-                feature("wand.and.sparkles", "Improve and translate", "Select text, press ⌥R to polish it or ⌥T to translate it.")
-                feature("doc.on.doc", "The right file, instantly", "⌥ Space finds and attaches files and folders, including iCloud and OneDrive.")
+                feature("envelope", Look.pink, "Mail replies in your tone", "Hit Reply in Outlook, Apple Mail or Gmail and three finished answers are there. Or type keywords and press ⌥R.")
+                feature("tray.full", Look.blue, "Message Center", "Every mail that waits for your answer, and your own mails nobody answered yet (⌥⌘M).")
+                feature("arrow.right.to.line", Look.violet, "Complete anything", "Gray suggestions after the cursor in any app. ⇥ accepts, esc hides.")
+                feature("wand.and.sparkles", Look.orange, "Improve and translate", "Select text, press ⌥R to polish it or ⌥T to translate it.")
+                feature("doc.on.doc", Look.teal, "The right file, instantly", "⌥ Space finds and attaches files and folders, including iCloud and OneDrive.")
             }
         }
     }
 
-    private func feature(_ icon: String, _ title: String, _ text: String) -> some View {
+    private func feature(_ icon: String, _ color: Color, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary).frame(width: 24)
+            IconTile(symbol: icon, color: color, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold))
                 Text(text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -250,12 +265,13 @@ struct SetupView: View {
                     Permissions.requestAccess(); Permissions.openAccessibilitySettings()
                 }
                 if model.hasMessageDBs {
-                    permission("Full Disk Access", "To read WhatsApp and Messages chats for replies in your tone. Turn on AttachBar in the list (use + if it is missing), then reopen AttachBar.",
+                    permission("Full Disk Access", "To read Apple Mail for replies in your tone. Not needed if you only use Outlook. Turn on AttachBar in the list (use + if it is missing), then reopen AttachBar.",
                                ok: model.diskAccess, required: false) {
                         model.open("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
                     }
                 }
                 permission("Calendar", "So suggested times are really free.", ok: model.calendar, required: false) { model.requestCalendar() }
+                permission("Notifications", "Tells you when a mail contains a new appointment.", ok: model.notifications, required: false) { model.requestNotifications() }
                 permission("Contacts", "For names and addresses.", ok: model.contacts, required: false) { model.requestContacts() }
             }
         }
@@ -271,10 +287,10 @@ struct SetupView: View {
                 Text(why).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            if !ok { Button("Allow", action: action).controlSize(.regular) }
+            if !ok { Button("Allow", action: action).buttonStyle(SoftButton()) }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.primary.opacity(0.05)))
+        .background(CardSurface(radius: 12))
     }
 
     // 3. KI-Anbieter
@@ -319,7 +335,7 @@ struct SetupView: View {
                                    : "https://aistudio.google.com/apikey")
                     }
                     .buttonStyle(.link).font(.system(size: 12))
-                    Text("The key is stored in your macOS Keychain. To write a suggestion, AttachBar sends the relevant text (for example the open chat) to the provider you chose, nothing else.")
+                    Text("The key is stored in your macOS Keychain. To write a suggestion, AttachBar sends the relevant text (for example the mail you answer) to the provider you chose, nothing else.")
                         .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -375,7 +391,7 @@ struct SetupView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.primary.opacity(0.05)))
+        .background(CardSurface(radius: 12))
     }
 
     // 5. Schreibstil lernen
@@ -384,7 +400,7 @@ struct SetupView: View {
             title("waveform.and.person.filled", "Learning your style", "AttachBar reads your own sent messages, on this Mac, to write the way you do.")
             switch model.learn {
             case .idle:
-                Button("Start") { model.startLearning() }.controlSize(.large)
+                Button("Start") { model.startLearning() }.buttonStyle(AccentButton(large: true))
             case .running(let text):
                 VStack(spacing: 14) {
                     ProgressView().controlSize(.regular)
@@ -395,13 +411,13 @@ struct SetupView: View {
                 Text(msg).foregroundStyle(.secondary)
             case .finished(let s):
                 if s.messages == 0 {
-                    Text("No sent messages found yet. Allow Full Disk Access for WhatsApp and Messages, or connect a mail account, then run this again from the menu (Setup …). AttachBar also learns as you use it.")
+                    Text("No sent messages found yet. Allow Full Disk Access for Apple Mail, or connect your Outlook account, then run this again from the menu (Setup …). AttachBar also learns as you use it.")
                         .font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("\(s.messages.formatted()) of your messages in \(s.conversations.formatted()) conversations")
-                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(Look.faint)
                         ForEach(Array(s.lines.enumerated()), id: \.offset) { _, l in
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: l.symbol).font(.system(size: 13)).foregroundStyle(Glow.colors[0]).frame(width: 20)
@@ -447,13 +463,13 @@ struct SetupView: View {
 
     private var footer: some View {
         HStack {
-            if model.step != .welcome { Button("Back") { model.back() }.controlSize(.large) }
+            if model.step != .welcome { Button("Back") { model.back() }.buttonStyle(SoftButton(large: true)) }
             Spacer()
             if model.step == .permissions, !model.accessibility {
                 Text("Accessibility is required").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Button(model.step == .done ? "Start using AttachBar" : model.step == .welcome ? "Get started" : "Continue") { model.next() }
-                .controlSize(.large)
+                .buttonStyle(AccentButton(large: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.step == .learn && { if case .running = model.learn { return true }; return false }())
         }

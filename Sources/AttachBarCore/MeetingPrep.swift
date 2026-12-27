@@ -59,6 +59,38 @@ public struct MeetingBrief: Equatable, Sendable, Codable {
         self.questions = questions; self.sources = sources; self.generatedAt = generatedAt
     }
 
+    /// Jede Sache nur einmal, dort wo sie am meisten hilft: erst Offenes, dann Themen, dann der Stand, zuletzt Fragen.
+    /// Kleine Modelle schreiben denselben Satz sonst in jede Rubrik.
+    public func withoutRepeats() -> MeetingBrief {
+        var seen: [Set<String>] = []
+        func isNew(_ text: String) -> Bool {
+            let w = Self.content(text)
+            guard !w.isEmpty else { return true }
+            for s in seen {
+                let shared = w.intersection(s).count, small = min(w.count, s.count)
+                if shared == small && (small >= 2 || w == s) || (shared >= 2 && Double(shared) / Double(small) >= 0.6) { return false }
+            }
+            seen.append(w)
+            return true
+        }
+        var b = self
+        b.open = open.filter { isNew($0.text) }
+        b.topics = topics.filter { isNew($0.text) }
+        b.status = status.filter { isNew($0.text) }
+        b.questions = questions.filter(isNew)
+        return b
+    }
+
+    /// Wörter mit Inhalt, auf den Stamm gekürzt ("Papieranalyse", "E-Mail-Zugriff" → mail, zugri).
+    static func content(_ text: String) -> Set<String> {
+        let filler: Set<String> = ["anfrage", "diskussion", "frage", "fragen", "thema", "themen", "stand", "offen", "offene", "klären", "besprechen", "können", "kannst",
+                                   "könnt", "welche", "welcher", "welches", "sollen", "sollte", "sollten", "werden", "wird", "wurde", "haben", "gibt", "noch", "bereits", "über",
+                                   "nach", "oder", "eine", "einen", "einer", "nicht", "sind", "dich", "euch", "wann", "warum", "status", "discuss", "question", "about", "which",
+                                   "should", "could", "would", "have", "with", "from", "that", "this", "will", "what", "when", "bereitstellen", "ausgewählt", "aktuelle", "aktueller"]
+        return Set(text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+            .filter { ($0.count >= 4 || $0.first?.isNumber == true) && !filler.contains($0) && !ContentQuery.stopwords.contains($0) }.map { String($0.prefix(6)) })
+    }
+
     /// Als Text zum Kopieren (Notizen, Mail an sich selbst).
     public func plainText(for m: MeetingInfo) -> String {
         let df = DateFormatter()
@@ -101,8 +133,13 @@ public enum MeetingPrep {
                                                "icloud.com", "me.com", "gmx.de", "gmx.at", "gmx.net", "web.de", "yahoo.com",
                                                "t-online.de", "aon.at", "proton.me", "protonmail.com"]
 
+    /// Outlook und Google lassen abgesagte Termine stehen und schreiben es nur in den Titel.
+    public static func isCanceled(_ title: String) -> Bool {
+        title.range(of: #"^\s*(abgesagt|abgelehnt|storniert|cancell?ed|declined|annul[ée]|cancelad[oa])\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     public static func worthPreparing(_ m: MeetingInfo, ownEmails: Set<String> = []) -> Bool {
-        guard !m.allDay, m.end.timeIntervalSince(m.start) >= 10 * 60, m.end.timeIntervalSince(m.start) <= 6 * 3600 else { return false }
+        guard !isCanceled(m.title), !m.allDay, m.end.timeIntervalSince(m.start) >= 10 * 60, m.end.timeIntervalSince(m.start) <= 6 * 3600 else { return false }
         let t = " " + m.title.lowercased() + " "
         // Mit jemandem verabredet: "Alex // Julia", "Lunch mit Lena", "Call with Ben"
         let withSomeone = t.contains(" // ") || t.contains(" x ") || t.contains(" <> ")
@@ -213,10 +250,12 @@ public enum MeetingPrompt {
     - summary: 2 bis 3 Sätze, worum es in dem Termin geht und was die Person davon will. Konkret, mit Namen und Sache.
     - status: der letzte Stand, 2 bis 5 Punkte (was zuletzt besprochen, geschickt, vereinbart wurde, mit Datum).
     - open: offene Punkte, 0 bis 5 (was die Person versprochen hat, was die andere Seite noch schuldet, offene Fragen).
-    - topics: 3 bis 6 Themen, die sie ansprechen sollte, jeweils ein kurzer Satz, warum. Konkret aus den \
+    - topics: 0 bis 5 Themen, die sie ansprechen sollte, jeweils ein kurzer Satz, warum. Konkret aus den \
     Fundstellen (Stand der Arbeit, offene Fragen, frühere Mails), nicht allgemein.
     Steht ein Termin direkt davor oder danach oder überschneidet er sich, nenne das als offenen Punkt (Zeit, Weg).
-    - questions: 3 bis 6 gute Fragen an die anderen, konkret zu ihnen und dem Thema.
+    - questions: 0 bis 5 gute Fragen an die anderen, konkret zu ihnen und dem Thema, die etwas Neues herausfinden.
+    WICHTIG: Jede Sache steht nur EINMAL, in der Rubrik, in der sie am meisten hilft. Einen offenen Punkt nicht noch einmal \
+    als Stand, Thema oder Frage schreiben. Lieber eine leere Rubrik als eine Wiederholung in anderen Worten.
     Jeder Punkt in status, open und topics nennt in "source" die ID der Fundstelle, aus der er stammt ("" wenn aus dem Termin selbst).
 
     Regeln:
@@ -314,7 +353,7 @@ public enum MeetingPrompt {
                 let id = (p["source"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
                 var label = ""
                 if let snip = byID[id] {
-                    label = snip.title
+                    label = snip.title.replacingOccurrences(of: " (von ich)", with: " (you)").replacingOccurrences(of: " (von ", with: " (")
                     if !used.contains(label) { used.append(label) }
                 } else if id == "mem" { label = "Gedächtnis" }
                 return .init(text: Humanize.noDashes(t), source: label)
@@ -324,6 +363,6 @@ public enum MeetingPrompt {
         let questions = ((obj["questions"] as? [String]) ?? []).map { Humanize.noDashes($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             .filter { !$0.isEmpty }.prefix(7)
         return MeetingBrief(summary: Humanize.noDashes(summary), status: status, open: open, topics: topics,
-                            questions: Array(questions), sources: used)
+                            questions: Array(questions), sources: used).withoutRepeats()
     }
 }

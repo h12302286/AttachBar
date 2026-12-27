@@ -65,7 +65,7 @@ final class AssistantController {
     private var optionsName = ""
     private var shownReplySignature: String?
     /// Drei Antworten zur Auswahl (WhatsApp, Nachrichten), aus der Nachrichten-Zentrale im Ton mit dieser Person.
-    var chatPeek: ((_ screen: String, _ window: String) async -> (name: String, key: String, items: [InboxPrompt.Suggestion]?)?)?
+    var chatPeek: ((_ screen: String, _ window: String) async -> (name: String, key: String, items: [InboxPrompt.Suggestion]?, skip: Bool)?)?
     var chatWait: ((_ key: String) async -> [InboxPrompt.Suggestion]?)?
     private let optionsUI = ReplyOptionsController()
     private let glow = GlowOverlay()
@@ -76,6 +76,7 @@ final class AssistantController {
 
     /// Vorbereitete Antwort aus der Nachrichten-Zentrale für die Mail, auf die gerade geantwortet wird
     /// (gleiche Mail, im eigenen Ton mit dieser Person). nil: nicht gefunden, dann schreibt der Assistent selbst.
+    var mailStyle: ((_ text: String) -> [String])?
     var preparedReply: ((_ before: String, _ after: String) async -> [InboxPrompt.Suggestion]?)?
 
     /// true, solange ein anderes AttachBar-Fenster offen ist (dann hält sich der Assistent zurück).
@@ -112,6 +113,7 @@ final class AssistantController {
             self.options?.selected = i
             self.optionsUI.select(i)
         }
+        optionsUI.isLocked = { [weak self] in self?.keyIsLocked ?? false }
         optionsUI.model.onPick = { [weak self] i in
             guard let self, let o = self.options, o.items.indices.contains(i) else { return }
             self.options?.selected = i
@@ -131,11 +133,20 @@ final class AssistantController {
         }
     }
 
+    /// Ein eigenes Modell ist eingestellt, aber sein Schlüssel liegt im gesperrten Schlüsselbund.
+    var keyIsLocked: Bool { ["gemini", "vertex", "claude"].contains(settings.assistantProvider) && Keychain.isLocked }
+
     func resetProvider() {
         fatalError = nil
         cache.removeAll()
+        // Auch fertige Antworten: Sie sind vielleicht noch vom vorigen Modell
+        mailOptions.removeAll()
+        optionCache.removeAll()
+        replies.removeAll()
+        draftKey = ""
         lastRequested = ""
         state.status = makeLLM() == nil ? "No API key" : "Ready"
+        prepareOnDevice()
     }
 
     // MARK: Polling (alle ~100 ms)
@@ -192,12 +203,14 @@ final class AssistantController {
             lastText = text
             lastChange = Date()
             inflight?.cancel()
+            // Schon beim Tippen laden, damit der erste Vorschlag nicht 2 bis 3 s auf das Modell wartet
+            if usesOnDevice { AppleIntelligence.warm() }
             return
         }
         if linkField(ctx) { return }
         maybeCheckQuestion(ctx, text: text)
         // Eine Frage in einem Chat: Die Antwort kommt in der Karte, nicht als grauer Text hinter der Frage
-        if settings.questionCheck, isChat(ctx), QuestionCheck.question(in: text) != nil {
+        if settings.chatsEnabled, settings.questionCheck, isChat(ctx), QuestionCheck.question(in: text) != nil {
             if shown != nil, options == nil { hide() }
             return
         }
@@ -278,7 +291,7 @@ final class AssistantController {
     }
 
     private func maybeCheckQuestion(_ ctx: AnyFieldContext, text: String) {
-        guard settings.questionCheck, isChat(ctx), fatalError == nil, Date().timeIntervalSince(lastChange) >= 0.9,
+        guard settings.chatsEnabled, settings.questionCheck, isChat(ctx), fatalError == nil, Date().timeIntervalSince(lastChange) >= 0.9,
               let q = QuestionCheck.question(in: text),
               q.trimmingCharacters(in: CharacterSet(charactersIn: "? ")) != questionChecked.trimmingCharacters(in: CharacterSet(charactersIn: "? ")),
               let llm = makeSmartLLM() ?? makeLLM() else { return }
@@ -382,7 +395,7 @@ final class AssistantController {
     }
 
     private func maybeReply(_ ctx: AnyFieldContext) {
-        guard settings.assistantReplies, settings.assistantUseScreen, !replyBusy, isChat(ctx),
+        guard settings.chatsEnabled, settings.assistantReplies, settings.assistantUseScreen, !replyBusy, isChat(ctx),
               Date().timeIntervalSince(lastChange) >= 0.4 else { return }
         let key = "\(ctx.pid)|\(ctx.windowTitle)"
         // Alle 3 s neu schauen, ob eine neue Nachricht kam (Bildschirm lesen ist billig, das Modell fragt nur bei Neuem)
@@ -425,6 +438,10 @@ final class AssistantController {
             state.status = "Reply with \(llm.name)…"
             // Chat aus WhatsApp/iMessage bekannt: drei Antworten mit ganzem Verlauf und Ton-Profil für diese Person
             if let chatPeek, let found = await chatPeek(screen, ctx.windowTitle) {
+                if found.skip {
+                    state.status = "No reply: nothing in this group is addressed to you"
+                    return
+                }
                 var items = found.items
                 var waited = false
                 if items == nil {
@@ -456,6 +473,12 @@ final class AssistantController {
                 }
                 return
             }
+            // Gruppe: die letzte Nachricht erwähnt jemand anderen. Auch ohne Datenbank nichts vorschlagen.
+            let myNames = NSFullUserName().split(separator: " ").map(String.init)
+            if ReplyPrompt.isForOther(signature, screen: screen, myNames: myNames) {
+                state.status = "No reply: the last message is for someone else"
+                return
+            }
             var days = DateMentions.days(in: signature)
             let wants = AssistantText.wantsCalendar(text: signature, screen: screen) || !days.isEmpty
             if days.isEmpty, wants, Agenda.isOffer(signature) { days = DateMentions.workdays(from: Date(), count: 5) }
@@ -468,7 +491,7 @@ final class AssistantController {
             let recall = longMemory.recall(for: signature, app: ctx.appName)
             recallIDs[""] = recall.ids
             let user = ReplyPrompt.user(app: ctx.appName, window: ctx.windowTitle, screen: screen, last: signature,
-                                        agenda: agenda, recent: recent, memory: recall.text, context: [])
+                                        agenda: agenda, recent: recent, memory: recall.text, context: [], small: llm.isSmall)
             do {
                 let raw = try await llm.complete(system: ReplyPrompt.system, user: user,
                                                  schema: LLMSchemas.completion, maxTokens: 200)
@@ -516,6 +539,7 @@ final class AssistantController {
         state.status = "Writing replies with \(llm.name)…"
         inflight?.cancel()
         let prepared = preparedReply
+        let ownMails = mailStyle?(original) ?? []
         let after = ctx.textAfterCaret
         // Auswahl gleich zeigen (lädt), Antworten kommen hinein
         showMailOptions([], name: name, base: before, key: key, ctx: ctx)
@@ -543,8 +567,10 @@ final class AssistantController {
             let recent = memory.promptText(for: String(original.prefix(400)), app: ctx.appName, window: ctx.windowTitle)
             let recall = longMemory.recall(for: String(original.prefix(400)), app: ctx.appName)
             recallIDs[before] = recall.ids
-            let user = MailPrompt.user(app: ctx.appName, window: ctx.windowTitle, before: before, original: original,
-                                       availability: avail, agenda: agenda, recent: recent, memory: recall.text, name: NSFullUserName())
+            let user = MailPrompt.user(app: ctx.appName, window: ctx.windowTitle, before: before,
+                                       original: llm.isSmall ? original : MailThread.labeled(after) ?? original,
+                                       availability: avail, agenda: agenda, recent: recent, memory: recall.text, name: NSFullUserName(),
+                                       small: llm.isSmall, options: true, ownMails: ownMails)
             do {
                 let raw = try await llm.complete(system: MailPrompt.optionsSystem, user: user, schema: InboxPrompt.schema, maxTokens: 1800)
                 guard !Task.isCancelled else { return }
@@ -591,12 +617,16 @@ final class AssistantController {
     }
 
     /// Mail: Auswahl mit drei Antworten unter der Anrede zeigen (leer = lädt).
-    private func showMailOptions(_ items: [InboxPrompt.Suggestion], name: String, base: String, key: String, ctx: AnyFieldContext) {
+    private func showMailOptions(_ items: [InboxPrompt.Suggestion], name: String, base: String, key: String, ctx: AnyFieldContext, replace: Bool = false) {
         guard shown == nil, options == nil, !replyDismissed.contains(key),
               let now = focus.readAny(excluded: settings.assistantExcludedSet),
               now.pid == ctx.pid, now.textBeforeCaret == base else { return }
         options = (items, 0, now, key)
         optionsMailBase = base
+        optionsReplace = replace
+        let rewrite = settings.rewriteEnabled ? ShortcutStore.shared.label(.rewrite) : ""
+        optionsUI.model.note = replace ? "Written from your keywords" : rewrite.isEmpty ? "" : "Or type keywords, then \(rewrite)"
+        optionsUI.model.rows = replace ? 1 : 3
         optionsChat = key
         optionsName = name
         if items.isEmpty { optionsUI.showLoading(name: name, field: now.fieldFrame, caret: now.caretRect, mail: true) }
@@ -608,13 +638,13 @@ final class AssistantController {
         keys.start()
     }
 
-    private func fillMailOptions(_ items: [InboxPrompt.Suggestion], key: String, name: String, base: String, ctx: AnyFieldContext) {
+    private func fillMailOptions(_ items: [InboxPrompt.Suggestion], key: String, name: String, base: String, ctx: AnyFieldContext, replace: Bool = false) {
         if let o = options, o.signature == key {
             options?.items = items
             optionsUI.fill(items, field: o.ctx.fieldFrame, caret: o.ctx.caretRect)
             if !items.isEmpty { keys.allowed.insert(.enter) }
         } else if lastText == base {
-            showMailOptions(items, name: name, base: base, key: key, ctx: ctx)
+            showMailOptions(items, name: name, base: base, key: key, ctx: ctx, replace: replace)
         }
     }
 
@@ -669,6 +699,74 @@ final class AssistantController {
         }
     }
 
+    // MARK: Aus Stichworten die fertige Mail
+
+    /// Schreibt aus Stichworten und dem Verlauf unter dem Cursor fertige Mails (gesetzt vom AppDelegate).
+    var writeNotes: ((_ notes: String, _ after: String, _ name: String) async throws -> [InboxPrompt.Suggestion])?
+    /// Die Karte ersetzt beim Einsetzen alles vor dem Cursor (Stichworte), statt nur einzufügen.
+    private var optionsReplace = false
+    private var notesCache: [String: [InboxPrompt.Suggestion]] = [:]
+
+    /// ⌥R ohne Markierung in einer Mailantwort. false: hier nicht zuständig (dann verbessert ⌥R wie immer die Markierung).
+    func writeFromNotes() -> Bool {
+        guard settings.assistantReplies, !settings.isPaused, let writeNotes, let ctx = focus.readAny(excluded: settings.assistantExcludedSet), isMail(ctx) else { return false }
+        let before = ctx.textBeforeCaret, after = ctx.textAfterCaret
+        let (typedGreeting, notes) = MailNotes.split(before)
+        // Nur bei einer Antwort (Zitat darunter) und nur, wenn zwischen Cursor und Zitat höchstens die Signatur steht
+        guard before.count < 3000, MailNotes.usable(notes), !MailFieldText.hasSelection(pid: ctx.pid), let q = MailPrompt.quoteStart(after),
+              after[..<q].trimmingCharacters(in: .whitespacesAndNewlines).count <= 400 else { return false }
+        hide()
+        inflight?.cancel()
+        let key = "notes|\(ctx.pid)|\(before)|\(after.prefix(300))"
+        let name = Self.mailSender(after)
+        replyDismissed.remove(key)
+        lastText = before
+        if let cached = notesCache[key] { showMailOptions(cached, name: name, base: before, key: key, ctx: ctx, replace: true); return true }
+        showMailOptions([], name: name, base: before, key: key, ctx: ctx, replace: true)
+        guard options?.signature == key else { return true }
+        let started = Date()
+        state.status = "Writing your mail…"
+        inflight = Task {
+            var problem = "the model returned nothing"
+            var items: [InboxPrompt.Suggestion] = []
+            do { items = try await writeNotes(notes, after, name) } catch { problem = error.localizedDescription }
+            guard !Task.isCancelled else { return }
+            // Eine selbst getippte Anrede bleibt, wie sie ist
+            if !typedGreeting.isEmpty {
+                items = items.map { .init(label: $0.label, text: typedGreeting + "\n\n" + MailMatch.adapt($0.text, before: typedGreeting).trimmingCharacters(in: .whitespacesAndNewlines)) }
+            }
+            guard !items.isEmpty else {
+                if options?.signature == key { hide() }
+                state.status = "No mail written: " + problem
+                NSSound.beep()
+                return
+            }
+            if notesCache.count > 30 { notesCache.removeAll() }
+            notesCache[key] = items
+            state.status = "Mail from your keywords in \(Self.ms(started))"
+            fillMailOptions(items, key: key, name: name, base: before, ctx: ctx, replace: true)
+        }
+        return true
+    }
+
+    /// Stichworte durch die fertige Mail ersetzen. Eingefügt wird nur, wenn genau die Stichworte markiert sind;
+    /// klappt das in einer App nicht, liegt die Mail in der Zwischenablage und im Feld ändert sich nichts.
+    private func replaceNotes(with text: String, ctx: AnyFieldContext) {
+        Task {
+            if await MailFieldText.selectBeforeCaret(ctx) {
+                Keys.paste(text)
+                lastText = text
+                lastChange = Date()
+                state.status = "Mail inserted"
+            } else {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                state.status = "This app does not let AttachBar replace your keywords. The mail is in the clipboard: press ⌘V."
+                NSSound.beep()
+            }
+        }
+    }
+
     private func handleOption(_ key: KeyInterceptor.Key) {
         guard let o = options else { return }
         switch key {
@@ -697,10 +795,12 @@ final class AssistantController {
     private func insertOption() {
         guard let o = options, o.items.indices.contains(o.selected) else { return }
         let text = o.items[o.selected].text
-        replyDismissed.insert(o.signature)
+        let replace = optionsReplace
+        if !replace { replyDismissed.insert(o.signature) }
         hide()
         if let f = o.ctx.fieldFrame ?? o.ctx.caretRect { glow.flash(around: f) }
         longMemory.recordAccepted(text: "", completion: text, app: o.ctx.appName, usedIDs: [])
+        if replace { replaceNotes(with: text, ctx: o.ctx); return }
         Keys.insert(text)
         lastText = text
         lastChange = Date()
@@ -747,14 +847,14 @@ final class AssistantController {
         let remembered = longMemory.store.items.filter { $0.kind == .link && !$0.url.isEmpty }
             .map { LinkSuggest.Candidate(url: $0.url, title: $0.text, last: $0.lastSeen) }
         let local = OwnLinks.all + UsedLinks.all + remembered
-        let useMail = settings.assistantUseMail
+        let useMail = settings.assistantUseMail, useChats = settings.chatsEnabled
         state.status = "Looking for the link…"
         inflight?.cancel()
         inflight = Task {
             async let mailLinks = useMail ? Task.detached(priority: .userInitiated) { MailIndex.shared.links(topic: ask.topic) }.value : []
-            async let chatLinks = Task.detached(priority: .userInitiated) {
+            async let chatLinks = useChats ? Task.detached(priority: .userInitiated) {
                 ChatLinkCandidates.from(MessageSources.linkMessages(topic: ask.topic))
-            }.value
+            }.value : []
             let (mail, chats) = await (mailLinks, chatLinks)
             guard !Task.isCancelled else { return }
             guard let s = LinkSuggest.suggest(display: ask.topic.joined(separator: " "), typed: "", account: nil,
@@ -851,7 +951,7 @@ final class AssistantController {
 
             let user = CompletionPrompt.user(text: text, app: ctx.appName, window: ctx.windowTitle, field: ctx.fieldLabel,
                                              agenda: agenda, screen: screen, recent: recent, memory: recall.text,
-                                             examples: recall.examples, dates: dates, context: context, mail: isMailApp)
+                                             examples: recall.examples, dates: dates, context: context, mail: isMailApp, small: llm.isSmall)
             let known = screen + " " + recent + " " + recall.text + " " + dates + " " + context.map { $0.title + " " + $0.text }.joined(separator: " ")
             let lexicon = WordCompleter.lexicon(from: [fullAgenda, screen, recent, recall.text, recall.lexicon] + context.map(\.title))
             @MainActor func finish(_ raw: String) -> String? {
@@ -869,8 +969,10 @@ final class AssistantController {
                 // Mehrere Kandidaten nur, wo Fakten im Spiel sind (kostet ~0,3 s); Floskeln und Wortenden bleiben schnell
                 let factual = !agenda.isEmpty || !dates.isEmpty || AssistantText.isPersonal(text) || !recall.text.isEmpty
                     || memory.hasRelevant(for: text, app: ctx.appName, window: ctx.windowTitle)
-                let raws = try await llm.completeMany(system: CompletionPrompt.system, user: user,
-                                                      schema: LLMSchemas.completion, maxTokens: isMailApp ? 140 : 80, count: factual ? 3 : 1)
+                let raws = try await ModelPriority.$current.withValue(.typing) {
+                    try await llm.completeMany(system: CompletionPrompt.system, user: user,
+                                               schema: LLMSchemas.completion, maxTokens: isMailApp ? 140 : 80, count: factual ? 3 : 1)
+                }
                 guard !Task.isCancelled else { return }
                 let parsed = raws.map { CompletionPrompt.parse($0, after: text) }
                 let completion = CompletionPrompt.pick(raw: parsed, checked: raws.map(finish), evidence: evidence)
@@ -889,9 +991,25 @@ final class AssistantController {
         }
     }
 
+    /// Das Textfeld vorne (fürs Diktieren: was steht schon vor dem Cursor).
+    func focusedField() -> AnyFieldContext? { focus.readAny(excluded: settings.assistantExcludedSet) }
+
     func makeLLM() -> AssistantLLM? {
         // Basis für alle: ohne API-Key schreibt Apple Intelligence auf dem Mac (kostenlos, offline)
         keyed() ?? (settings.assistantProvider == "local" ? nil : AppleIntelligence.make())
+    }
+
+    /// Schreibt gerade das Modell auf dem Mac (kein Schlüssel hinterlegt)? Zwischengespeichert, weil bei jedem Tastendruck gefragt.
+    private(set) var usesOnDevice = false
+
+    /// Nach dem Start und jedem Wechsel des Anbieters: Modell und Übersetzer vorladen.
+    func prepareOnDevice() {
+        usesOnDevice = settings.assistantProvider != "local" && (makeSmartLLM() ?? makeLLM())?.isSmall == true
+        if usesOnDevice { AppleIntelligence.warm() }
+        if settings.translateEnabled, usesOnDevice || settings.assistantProvider == "local" {
+            let (native, fallback) = TranslatePrompt.languages(setting: settings.translateTarget, preferred: Locale.preferredLanguages)
+            SystemTranslator.shared.warm(native: native, fallback: fallback)
+        }
     }
 
     private func keyed() -> AssistantLLM? {
@@ -952,6 +1070,7 @@ final class AssistantController {
     func hide() {
         if options != nil || optionsUI.isVisible {
             options = nil
+            optionsReplace = false
             optionsMailBase = nil
             optionsUI.hide()
             keys.stop()
@@ -979,7 +1098,7 @@ final class AssistantController {
     /// ist ⇥ im leeren Chatfeld sofort scharf, ohne erst den Bildschirm zu lesen. So schreibt ⇥ nie ein Tab ins Feld,
     /// nur weil AttachBar den Chat noch nicht wiedererkannt hat oder gerade beschäftigt ist.
     private func armTabIfDismissed(_ ctx: AnyFieldContext) {
-        guard options == nil, shown == nil, settings.assistantReplies, isChat(ctx) else { return }
+        guard options == nil, shown == nil, settings.chatsEnabled, settings.assistantReplies, isChat(ctx) else { return }
         let key = "\(ctx.pid)|\(ctx.windowTitle)"
         let window = Self.dismissKeys(chat: nil, name: nil, ctx: ctx)
         if reopen?.key != key {

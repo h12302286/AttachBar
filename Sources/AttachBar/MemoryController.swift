@@ -15,7 +15,6 @@ final class MemoryController: ObservableObject {
     private let settings = AppSettings.shared
     @Published private(set) var store = MemoryStore()
     @Published private(set) var onDeviceModel = "checking…"
-    private var key: SymmetricKey?
     private var ingested = Set<String>()
     private var factQueue: [RecentActivity.Entry] = []
     private var factsBusy = false
@@ -29,6 +28,7 @@ final class MemoryController: ObservableObject {
                                         "Schlüsselbundverwaltung", "1Password", "Bitwarden", "AttachBar", "Terminal", "Activity Monitor", "Finder"]
     private var saveTask: Task<Void, Never>?
     private var timer: Timer?
+    private var unlockObserver: NSObjectProtocol?
 
     private static var fileURL: URL { AppSettings.supportDir.appendingPathComponent("memory.sealed") }
 
@@ -38,6 +38,9 @@ final class MemoryController: ObservableObject {
 
     func start(activity: ActivityWatcher) {
         load()
+        unlockObserver = NotificationCenter.default.addObserver(forName: Keychain.didUnlock, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.load() }
+        }
         onDeviceModel = Self.onDeviceStatus()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self, weak activity] _ in
             MainActor.assumeIsolated {
@@ -46,20 +49,6 @@ final class MemoryController: ObservableObject {
             }
         }
         timer?.tolerance = 10
-    }
-
-    private func loadKey() -> SymmetricKey {
-        if let key { return key }
-        // Schlüssel liegt bei den anderen Geheimnissen (secrets.json, nur für diesen Benutzer lesbar).
-        // Für das fertige Produkt: in den Schlüsselbund verschieben (braucht eine stabile Signatur).
-        if let b64 = Keychain.get("memory-key"), let data = Data(base64Encoded: b64), data.count == 32 {
-            key = SymmetricKey(data: data)
-        } else {
-            let k = SymmetricKey(size: .bits256)
-            Keychain.set(k.withUnsafeBytes { Data($0) }.base64EncodedString(), account: "memory-key")
-            key = k
-        }
-        return key!
     }
 
     /// Diagnose: Anzahl je Art (keine Inhalte).
@@ -126,8 +115,9 @@ final class MemoryController: ObservableObject {
 
     /// Entschlüsseln und Aufräumen (Geheimnisse, Floskeln, Dubletten) laufen im Hintergrund, damit der Start nicht hängt.
     private func load() {
+        // Schlüsselbund gesperrt (nach einem Update): erst laden, wenn der Zugriff erlaubt ist
+        guard !loaded, let key = SealedStore.key() else { return }
         guard let data = try? Data(contentsOf: Self.fileURL) else { loaded = true; return }
-        let key = loadKey()
         let days = settings.memoryRetentionDays
         Task { [weak self] in
             let result = await Task.detached(priority: .utility) { () -> (MemoryStore, Int)? in
@@ -138,7 +128,14 @@ final class MemoryController: ObservableObject {
                 return (s, removed)
             }.value
             guard let self else { return }
-            guard let (cleaned, removed) = result else { self.loaded = true; return }
+            guard let (cleaned, removed) = result else {
+                // Nicht lesbar (Schlüssel fehlt oder Datei beschädigt): beiseitelegen statt überschreiben
+                let aside = Self.fileURL.deletingPathExtension().appendingPathExtension("unreadable")
+                try? FileManager.default.removeItem(at: aside)
+                try? FileManager.default.moveItem(at: Self.fileURL, to: aside)
+                self.loaded = true
+                return
+            }
             // Was in der Zwischenzeit dazukam, bleibt erhalten
             var merged = cleaned
             for item in self.store.items {
@@ -160,7 +157,7 @@ final class MemoryController: ObservableObject {
     }
 
     func saveNow() {
-        guard loaded, let data = try? store.sealed(key: loadKey()) else { return }
+        guard loaded, let key = SealedStore.key(), let data = try? store.sealed(key: key) else { return }
         try? FileManager.default.createDirectory(at: AppSettings.supportDir, withIntermediateDirectories: true)
         try? data.write(to: Self.fileURL, options: [.atomic, .completeFileProtection])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.fileURL.path)

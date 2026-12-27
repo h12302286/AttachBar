@@ -44,13 +44,15 @@ struct Shortcut: Codable, Equatable {
 
 /// Werkzeuge mit eigenem Kürzel. Die Zahl ist die Carbon-Hotkey-ID.
 enum ShortcutTool: String, CaseIterable, Identifiable {
-    case inbox, meetings, picker, translate, rewrite
+    case inbox, meetings, notes, picker, translate, rewrite, dictate
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .inbox: "Message Center"
         case .meetings: "Meeting prep"
+        case .notes: "Meeting notes"
+        case .dictate: "Dictate hands-free"
         case .picker: "Quick picker"
         case .translate: "Translate selection"
         case .rewrite: "Improve selection"
@@ -60,6 +62,8 @@ enum ShortcutTool: String, CaseIterable, Identifiable {
         switch self {
         case .inbox: "tray.full"
         case .meetings: "calendar.badge.clock"
+        case .notes: "waveform"
+        case .dictate: "mic"
         case .picker: "magnifyingglass"
         case .translate: "character.bubble"
         case .rewrite: "wand.and.stars"
@@ -72,11 +76,15 @@ enum ShortcutTool: String, CaseIterable, Identifiable {
         case .translate: 3
         case .rewrite: 4
         case .meetings: 5
+        case .notes: 6
+        case .dictate: 7
         }
     }
     var defaultShortcut: Shortcut? {
         switch self {
         case .inbox: return Shortcut(keyCode: UInt32(kVK_ANSI_M), mods: UInt32(optionKey | cmdKey), key: "M")
+        case .notes: return Shortcut(keyCode: UInt32(kVK_ANSI_N), mods: UInt32(controlKey | optionKey), key: "N")
+        case .dictate: return nil
         case .meetings: return Shortcut(keyCode: UInt32(kVK_ANSI_K), mods: UInt32(optionKey | cmdKey), key: "K")
         case .picker:
             // Bisherige Auswahl aus den Einstellungen übernehmen
@@ -155,7 +163,8 @@ final class ShortcutStore: ObservableObject {
         stopRecording()
         recording = t
         onChange()   // laufende Kürzel aus, damit sie die Aufnahme nicht abfangen
-        NSApp.activate(ignoringOtherApps: true)
+        // Im Menüleisten-Panel kommen die Tasten schon an, ohne dass AttachBar nach vorne muss
+        if !NSApp.windows.contains(where: { $0.isKeyWindow }) { AppWindows.shared.quiet(); NSApp.activate(ignoringOtherApps: true) }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let code = Int(e.keyCode)
             let s = Shortcut.from(e)
@@ -212,9 +221,9 @@ struct ShortcutField: View {
             .foregroundStyle(rec ? Color.primary : store.errors[tool] != nil ? Color.orange : Color.secondary)
             .padding(.horizontal, 7).padding(.vertical, 3)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(rec ? 0.12 : hover ? 0.12 : 0.07)))
+                .fill(Look.tint.opacity(rec ? 0.12 : hover ? 0.12 : 0.07)))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(rec ? Color.accentColor : Color.clear, lineWidth: 1))
+                .strokeBorder(rec ? Look.violet : Color.clear, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -33,6 +33,18 @@ enum AppleMail {
         var myAddresses: Set<String> = []
         /// Echte Signatur (HTML) je eigener Adresse, aus der neuesten gesendeten Mail mit Kontaktangaben.
         var signatures: [String: String] = [:]
+        /// Eigene Mails je Empfänger und allgemein (neueste zuletzt), für Antworten auf Mails, die hier nicht geladen sind.
+        var ownTo: [String: [String]] = [:]
+        var ownGeneral: [String] = []
+        /// Eigene Mails mit einer Frage, auf die noch niemand geantwortet hat.
+        var waiting: [Conversation] = []
+    }
+
+    /// Darf AttachBar die Mails von Apple Mail lesen? Ohne Festplattenvollzugriff lässt sich der Ordner nicht öffnen.
+    static func access() -> MessageSources.Access {
+        guard FileManager.default.fileExists(atPath: base.path) else { return .missing }
+        guard (try? FileManager.default.contentsOfDirectory(atPath: base.path)) != nil else { return .noPermission }
+        return indexURL == nil ? .missing : .ok
     }
 
     /// Signaturen für das Senden (beim Laden gesetzt).
@@ -67,7 +79,7 @@ enum AppleMail {
     }
 
     /// Unbeantwortete Mails der letzten `days` Tage, gruppiert nach Verlauf, mit Ton-Verlauf je Person.
-    static func load(days: Int = 10) -> Snapshot {
+    static func load(days: Int = 14) -> Snapshot {
         guard let url = indexURL, let db = MessageSources.DB(copyOf: url) else { return Snapshot() }
         let all = boxes(db)
         let inbox = all.filter(\.isInbox), sent = all.filter(\.isSent)
@@ -80,7 +92,7 @@ enum AppleMail {
         let listID = cols.contains("list_id_hash") ? "IFNULL(m.list_id_hash,0)" : "0"
         let unsub = cols.contains("unsubscribe_type") ? "IFNULL(m.unsubscribe_type,0)" : "0"
 
-        func messages(_ boxes: [Box], since: Double) -> [[Any?]] {
+        func messages(_ boxes: [Box], since: Double, limit: Int = 400) -> [[Any?]] {
             let ids = boxes.map { String($0.id) }.joined(separator: ",")
             guard !ids.isEmpty else { return [] }
             return db.rows("""
@@ -89,7 +101,7 @@ enum AppleMail {
                 FROM messages m LEFT JOIN addresses a ON a.ROWID = m.sender LEFT JOIN subjects s ON s.ROWID = m.subject
                 LEFT JOIN summaries su ON su.ROWID = m.summary
                 WHERE m.mailbox IN (\(ids)) AND IFNULL(m.deleted,0) = 0 AND m.date_received > ?
-                ORDER BY m.date_received DESC LIMIT 400
+                ORDER BY m.date_received DESC LIMIT \(limit)
                 """, [since])
         }
         func recipients(_ id: Int64) -> (to: [String], cc: [String]) {
@@ -119,7 +131,8 @@ enum AppleMail {
             let summary = MessageSources.str(r[7])
             guard let f = files[MessageSources.int(r[0])], let data = try? Data(contentsOf: f),
                   let t = MIMEText.text(fromEMLX: data) else { return summary }
-            return String(MailBody.stripQuoted(t).prefix(2000))
+            // Ohne Signatur: Adresse und Telefonnummer sind kein Schreibstil
+            return String(MailBody.withoutSignature(MailBody.stripQuoted(t), name: NSFullUserName()).prefix(2000))
         }
 
         // Gesendet: je Empfänger (Ton) und je Verlauf (beantwortet?)
@@ -127,11 +140,17 @@ enum AppleMail {
         var sentByConv: [Int64: [(Date, String)]] = [:]
         var people: [String: (name: String, account: String, subjects: [String])] = [:]
         var general: [String] = []
+        var sentTo: [String: [(conv: Int64, message: InboxMessage)]] = [:]
         for r in sentRows {
             let id = MessageSources.int(r[0])
             let text = sentText(r)
             let rec = recipients(id)
-            for a in rec.to { toPerson[a, default: []].append(text) }
+            for a in rec.to {
+                toPerson[a, default: []].append(text)
+                if sentTo[a, default: []].count < 12 {
+                    sentTo[a, default: []].append((MessageSources.int(r[1]), InboxMessage(id: "s\(id)", sender: "", text: text, date: date(r[2]), isFromMe: true)))
+                }
+            }
             sentByConv[MessageSources.int(r[1]), default: []].append((date(r[2]), text))
             if general.count < 30 { general.append(text) }
             let acc = myAddress[accountOf[MessageSources.int(r[8])] ?? ""] ?? ""
@@ -142,8 +161,18 @@ enum AppleMail {
             }
         }
 
+        // Die Datenbank liefert die neuesten zuerst, das Ton-Profil nimmt die letzten als Vorbild
+        toPerson = toPerson.mapValues { $0.reversed() }
+        general.reverse()
+
         // Voller Text eingegangener Mails: die Übersicht hat nur einen Anfang, bei ganz neuen Mails oft noch gar nichts
         var inboxFiles: [Int64: URL]?
+        /// Zitierter Verlauf unter einer Mail (ältere Mails, die nicht mehr geladen werden).
+        func quoted(_ r: [Any?]) -> [InboxMessage] {
+            guard let f = inboxFiles?[MessageSources.int(r[0])], let data = try? Data(contentsOf: f),
+                  let t = MIMEText.text(fromEMLX: data) else { return [] }
+            return MailThread.messages(Array(MailThread.parse(t).prefix(6)), myAddresses: mine, myName: NSFullUserName(), now: date(r[2]))
+        }
         func inboxText(_ r: [Any?]) -> String {
             if inboxFiles == nil {
                 var f: [Int64: URL] = [:]
@@ -159,6 +188,8 @@ enum AppleMail {
 
         var snap = Snapshot()
         snap.myAddresses = mine
+        snap.ownTo = toPerson.filter { !mine.contains($0.key) }.mapValues { Array($0.suffix(30)) }
+        snap.ownGeneral = general
         // Signatur je Konto: neueste gesendete Mail, deren HTML einen Block mit Name und Kontaktangaben hat
         let myName = NSFullUserName()
         // Aus bis zu 15 gesendeten Mails je Konto; gewählt wird der Block, der am häufigsten vorkommt (eine einzelne
@@ -191,6 +222,29 @@ enum AppleMail {
         }
         var byConv: [Int64: [[Any?]]] = [:]
         for r in messages(inbox, since: since) { byConv[MessageSources.int(r[1]), default: []].append(r) }
+        // Mails derselben Person zu anderen Themen (letzte 60 Tage)
+        var bySender: [String: [[Any?]]] = [:]
+        for r in messages(inbox, since: Date().timeIntervalSince1970 - 60 * 86400) {
+            bySender[MessageSources.str(r[4]).lowercased(), default: []].append(r)
+        }
+        // Eigene Fragen ohne Antwort. Verglichen mit allen Postfächern außer Gesendet, damit auch archivierte Antworten zählen
+        let received = messages(all.filter { !$0.isSent }, since: Date().timeIntervalSince1970 - 21 * 86400, limit: 5000)
+        if received.count < 5000 {
+            let names = Dictionary(people.map { ($0.key, $0.value.name) }, uniquingKeysWith: { a, _ in a })
+            let mails = sentRows.filter { date($0[2]) > Date().addingTimeInterval(-21 * 86400) }.map { r in
+                let id = MessageSources.int(r[0])
+                return FollowUp.Sent(id: String(id), thread: String(MessageSources.int(r[1])), subject: MessageSources.str(r[12]) + MessageSources.str(r[6]),
+                                     text: sentText(r), account: myAddress[accountOf[MessageSources.int(r[8])] ?? ""] ?? "",
+                                     to: recipients(id).to.filter { !mine.contains($0) }.map { a in
+                                         (names[a].flatMap { $0.isEmpty ? nil : displayName($0, email: a) } ?? displayName("", email: a), a) }, date: date(r[2]))
+            }
+            let answers = received.map { FollowUp.Received(thread: String(MessageSources.int($0[1])), from: MessageSources.str($0[4]).lowercased(), date: date($0[2])) }
+                .filter { !mine.contains($0.from) }
+            snap.waiting = FollowUp.open(mails, received: answers, mine: mine).prefix(12).map { s in
+                let own = s.to.first.flatMap { toPerson[$0.email] } ?? []
+                return FollowUp.conversation(s, source: "apple", own: own.isEmpty ? general : Array(own.suffix(30)), general: own.isEmpty)
+            }
+        }
         for (conv, rowsDesc) in byConv {
             let rows = rowsDesc.sorted { date($0[2]) < date($1[2]) }
             guard let last = rows.last else { continue }
@@ -212,25 +266,34 @@ enum AppleMail {
             // Keine Antwort nötig: beantwortet (Flag oder eigene Mail danach), automatisch, Newsletter, nur in CC
             let answered = flags & 0x4 != 0 || (sentByConv[conv] ?? []).contains { $0.0 > received }
             guard !answered, MessageSources.int(last[9]) == 0, MessageSources.int(last[10]) == 0, MessageSources.int(last[11]) == 0,
-                  !mine.contains(from), !MailBody.isAutomated(sender: from, subject: subject),
-                  fromName.lowercased() != NSFullUserName().lowercased() else { continue }
+                  !mine.contains(from), !MailBody.isAutomated(sender: from, subject: subject), fromName.lowercased() != NSFullUserName().lowercased() else { continue }
             let rec = recipients(id)
-            if !me.isEmpty, rec.cc.contains(me), !rec.to.contains(me) { continue }
+            guard MailTriage.wanted(sender: from, subject: subject, text: inboxText(last), direct: me.isEmpty || !rec.cc.contains(me) || rec.to.contains(me),
+                                    known: toPerson[from] != nil, myName: NSFullUserName()) else { continue }
             var msgs = rows.map { r in
                 InboxMessage(id: String(MessageSources.int(r[0])),
                              sender: displayName(MessageSources.str(r[5]), email: MessageSources.str(r[4])),
                              text: inboxText(r), date: date(r[2]), isFromMe: false)
             }
-            msgs += (sentByConv[conv] ?? []).map { InboxMessage(id: "sent", sender: "", text: $0.1, date: $0.0, isFromMe: true) }
+            msgs += (sentByConv[conv] ?? []).enumerated().map { InboxMessage(id: "sent\($0)", sender: "", text: $1.1, date: $1.0, isFromMe: true) }
             msgs.sort { $0.date < $1.date }
+            msgs = MailMatch.merged(msgs, history: quoted(last))
+            var related = (bySender[from] ?? []).filter { MessageSources.int($0[1]) != conv }.prefix(3).map { r in
+                InboxMessage(id: String(MessageSources.int(r[0])), sender: fromName, text: String(inboxText(r).prefix(600)), date: date(r[2]), isFromMe: false)
+            }
+            related += (sentTo[from] ?? []).filter { $0.conv != conv }.prefix(3).map(\.message)
+            related.sort { $0.date < $1.date }
             let history = toPerson[from] ?? []
             let others = Array(Set(rec.to + rec.cc).subtracting(mine).subtracting([from])).sorted()
             let box = all.first { $0.id == MessageSources.int(last[8]) }
-            snap.conversations.append(Conversation(
+            var c = Conversation(
                 channel: .mail, chatID: "applemail|\(account)|\(box?.path ?? "INBOX")|\(id)",
                 name: fromName.isEmpty ? from : fromName, isGroup: false, handle: from,
                 messages: Array(msgs.suffix(8)), ownHistory: history.isEmpty ? general : Array(history.suffix(30)),
-                subject: subject, account: me, others: others))
+                subject: subject, account: me, others: others)
+            c.historyIsGeneral = history.isEmpty
+            c.related = related.isEmpty ? nil : Array(related.suffix(4))
+            snap.conversations.append(c)
         }
         snap.people = people.filter { !MailBody.isAutomated(sender: $0.key, subject: "") && !$0.value.name.lowercased().contains("microsoft outlook")
             && !$0.key.contains("onmicrosoft.com") }
@@ -324,7 +387,7 @@ enum AppleMail {
     /// zitiert darunter.
     @MainActor
     @discardableResult
-    static func reply(_ c: Conversation, text: String, draftOnly: Bool = false) throws -> String {
+    static func reply(_ c: Conversation, text: String, draftOnly: Bool = false, saveOnly: Bool = false) throws -> String {
         guard let r = messageRef(c.chatID) else { throw ConnectorTools.ToolError(description: "Mail not found") }
         let original = c.messages.last { !$0.isFromMe }
         let me = NSFullUserName()
@@ -341,7 +404,7 @@ enum AppleMail {
             set m to first message of mailbox "\(esc(r.box))" of acc whose id is \(r.id)
             set rep to reply m without opening window\(c.others.isEmpty ? "" : " with reply to all")
             set html content of rep to "\(esc(html))"
-            \(draftOnly ? draftCheck("rep", account: r.account) : "send rep")
+            \(draftOnly ? draftCheck("rep", account: r.account) : saveOnly ? "save rep" : "send rep")
         end tell
         """
         return try run(src).stringValue ?? ""
@@ -366,14 +429,15 @@ enum AppleMail {
 
     /// Neue Mail von einer eigenen Adresse, als HTML mit der echten Signatur.
     @MainActor
-    static func send(to: String, subject: String, text: String, from: String) throws {
+    static func send(to: String, subject: String, text: String, from: String, more: [String] = [], quoted: MailHTML.Quoted? = nil, saveOnly: Bool = false) throws {
+        let recipients = ([to] + more).map { "tell m to make new to recipient at end of to recipients with properties {address:\"\(esc($0))\"}" }.joined(separator: "\n    ")
         let src = """
         tell application "Mail"
             set m to make new outgoing message with properties {subject:"\(esc(subject))", visible:false}
-            tell m to make new to recipient at end of to recipients with properties {address:"\(esc(to))"}
+            \(recipients)
             \(from.isEmpty ? "" : "set sender of m to \"\(esc(from))\"")
-            set html content of m to "\(esc(html(text, account: from)))"
-            send m
+            set html content of m to "\(esc(html(text, account: from, quoted: quoted, language: InboxPrompt.language(of: text) ?? "de")))"
+            \(saveOnly ? "save m" : "send m")
         end tell
         """
         try run(src)

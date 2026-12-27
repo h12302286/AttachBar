@@ -22,17 +22,45 @@ enum MessageSender {
         switch c.channel {
         case .imessage: return iMessage(body, chatGUID: c.chatID)
         case .whatsapp: return await whatsApp(body, conversation: c)
-        case .mail:
+        case .mail: return await mail(body, conversation: c, draftOnly: false)
+        }
+    }
+
+    /// Antwort oder Nachfrage in den Entwürfen von Outlook oder Apple Mail ablegen, ohne zu senden.
+    @MainActor
+    static func saveDraft(_ text: String, to c: Conversation) async -> Result {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard c.channel == .mail else { return .failed("Only mails can be saved as a draft") }
+        guard !body.isEmpty else { return .failed("Empty text") }
+        if DemoData.isOn { return .sent }
+        return await mail(body, conversation: c, draftOnly: true)
+    }
+
+    @MainActor
+    private static func mail(_ body: String, conversation c: Conversation, draftOnly: Bool) async -> Result {
+        do {
+            if c.isFollowUp {
+                guard let mine = c.messages.last(where: \.isFromMe) else { return .failed("No mail to follow up on") }
+                if c.chatID.hasPrefix(FollowUp.prefix + "apple|") {
+                    let subject = MailMatch.normalizeSubject(c.subject) == c.subject.lowercased() ? "Re: " + c.subject : c.subject
+                    let me = NSFullUserName()
+                    try AppleMail.send(to: c.handle, subject: subject, text: body, from: c.account, more: c.others,
+                                       quoted: .init(fromName: me, fromAddress: c.account, date: mine.date, to: ["\(c.name) <\(c.handle)>"] + c.others,
+                                                     subject: c.subject, text: mine.text), saveOnly: draftOnly)
+                } else {
+                    try await GraphMail.shared.reply(to: mine.id, account: c.account, text: body, all: false, recipients: [c.handle] + c.others, draftOnly: draftOnly)
+                }
+                return .sent
+            }
             guard let last = c.messages.last(where: { !$0.isFromMe }) else { return .failed("No mail to reply to") }
             if c.chatID.hasPrefix("applemail|") {
-                do { try AppleMail.reply(c, text: body); return .sent } catch { return .failed("\(error)") }
+                try AppleMail.reply(c, text: body, saveOnly: draftOnly)
+            } else {
+                try await GraphMail.shared.reply(to: last.id, account: c.account, text: body, all: !c.others.isEmpty, draftOnly: draftOnly)
             }
-            do {
-                try await GraphMail.shared.reply(to: last.id, account: c.account, text: body, all: !c.others.isEmpty)
-                return .sent
-            } catch {
-                return .failed("\(error)")
-            }
+            return .sent
+        } catch {
+            return .failed("\(error)")
         }
     }
 
@@ -58,7 +86,10 @@ enum MessageSender {
 
     @MainActor
     static func whatsApp(_ text: String, conversation c: Conversation) async -> Result {
-        let back = NSRunningApplication.current
+        // Danach zurück dorthin, wo man gerade war (das Senden kommt erst nach 5 Sekunden)
+        let back = NSWorkspace.shared.frontmostApplication ?? .current
+        AppWindows.shared.hold = true
+        defer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { AppWindows.shared.hold = false } }
         SendLog.reset()
         SendLog.add("whatsapp send: group \(c.isGroup), number \(c.handle.filter(\.isNumber).count) digits, lid \(c.chatID.hasSuffix("@lid"))")
         let probe = String(text.prefix(24))

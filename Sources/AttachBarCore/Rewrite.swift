@@ -82,6 +82,34 @@ public enum RewritePrompt {
         "additionalProperties": false,
     ]
 
+    /// For the small on-device model: one plain text per request (faster than JSON, and the first one shows early).
+    public static func smallCorrect(_ lang: String) -> String {
+        """
+        Correct the spelling, grammar, capitals and punctuation of the \(SmallPrompt.language(lang)) text. Keep every word that is \
+        already right, the tone, names, numbers, links and line breaks. Do not answer the text, do not translate it. \
+        Reply only with the corrected text.
+        """
+    }
+
+    public static func smallImprove(_ lang: String) -> String {
+        """
+        Rewrite the \(SmallPrompt.language(lang)) text so it reads a little clearer and more fluent. Same language, same message, \
+        same tone (du stays du, Sie stays Sie), about the same length, every name, number, date and link unchanged. Add nothing. \
+        Do not answer the text. Reply only with the new text.
+        """
+    }
+
+    /// Plain answer of the small model. Answers that ran away or lost half of the text are dropped.
+    public static func small(_ raw: String, original: String, language: String) -> RewriteResult? {
+        let t = clean(raw, like: original)
+        guard !t.isEmpty, t.count <= original.count * 2 + 40, t.count * 2 + 10 >= original.count else { return nil }
+        guard original.count < 30 || TranslatePrompt.source(of: t, context: "") == TranslatePrompt.source(of: original, context: "") else { return nil }
+        // Aus du wurde Sie oder umgekehrt
+        let was = ToneSignals.address(original), now = ToneSignals.address(t)
+        guard was == .none || now == .none || was == now || original.contains(" sie ") else { return nil }
+        return RewriteResult(language: language, improved: t, corrected: t, variants: [], notes: [])
+    }
+
     /// Output budget: every version is about as long as the input.
     public static func maxTokens(for text: String) -> Int {
         let versions = text.count <= variantLimit ? 4 : 2

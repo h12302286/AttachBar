@@ -370,7 +370,7 @@ struct PickerView: View {
                         .frame(maxWidth: 300, alignment: .leading)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                        .background(Capsule().fill(Look.violet.opacity(0.18)))
                 }
                 TextField(model.folder == nil ? "Search files and folders: name or content …" : "Filter this folder …",
                           text: $model.query)
@@ -399,7 +399,7 @@ struct PickerView: View {
                     Text(model.title).lineLimit(1)
                 } else {
                     HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Look.violetText)
                         Text("\(model.marks.count) selected").fontWeight(.semibold).foregroundStyle(.primary)
                     }
                     .lineLimit(1)
@@ -418,7 +418,7 @@ struct PickerView: View {
         }
         .frame(width: 800, height: 500)
         .background(VisualEffectBackground(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Look.tint.opacity(0.12), lineWidth: 0.5))
         .onAppear { searchFocused = true }
         .onChange(of: model.focusToken) { _, _ in searchFocused = true }
     }
@@ -479,7 +479,7 @@ struct PickerRow: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.white, Color.accentColor)
+                        .foregroundStyle(Color.white, Look.violet)
                         .background(Circle().fill(Color.white).padding(2))
                         .offset(x: 5, y: 5)
                 }
@@ -508,7 +508,7 @@ struct PickerRow: View {
         .padding(.vertical, 5)
         .foregroundStyle(selected ? Color.white : Color.primary)
         .background(RoundedRectangle(cornerRadius: 7)
-            .fill(selected ? Color.accentColor : marked ? Color.accentColor.opacity(0.2) : Color.clear))
+            .fill(selected ? Look.violet : marked ? Look.violet.opacity(0.2) : Color.clear))
         .task(id: candidate.url) {
             thumb = await Thumbnails.load(candidate.url, modified: candidate.modified, side: 36)
         }
@@ -626,6 +626,12 @@ struct VisualEffectBackground: NSViewRepresentable {
         v.blendingMode = withinWindow ? .withinWindow : .behindWindow
         v.state = .active
         if cornerRadius > 0 { v.maskImage = Self.mask(cornerRadius) }
+        // derselbe violette Ton wie in den Fenstern
+        let tone = ToneView(frame: v.bounds)
+        tone.autoresizingMask = [.width, .height]
+        tone.wantsLayer = true
+        tone.layer?.cornerRadius = cornerRadius
+        v.addSubview(tone)
         return v
     }
 

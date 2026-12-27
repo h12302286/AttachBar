@@ -55,8 +55,8 @@ import Testing
         let raw = #"{"summary":"Interview für die Bachelorarbeit — mit Nina.","status":[{"text":"Termin bestätigt","source":"c1"}],"open":[],"topics":[{"text":"Aufnahme klären","source":""}],"questions":["Wie entsteht ein Spin-out bei euch?"]}"#
         let b = MeetingPrompt.parse(raw, snippets: snips)
         #expect(b?.summary == "Interview für die Bachelorarbeit, mit Nina.")
-        #expect(b?.status.first?.source == "Mail brightlabs interview (von Nina)")
-        #expect(b?.sources == ["Mail brightlabs interview (von Nina)"])
+        #expect(b?.status.first?.source == "Mail brightlabs interview (Nina)")
+        #expect(b?.sources == ["Mail brightlabs interview (Nina)"])
         #expect(b?.questions.count == 1)
     }
 }

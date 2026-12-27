@@ -25,6 +25,10 @@ public struct InboxMessage: Equatable, Sendable, Codable {
     public var imagePath: String?
     /// Lokale Beschreibung des Bildes (Apple Vision): was zu sehen ist und welcher Text darin steht.
     public var imageNote: String?
+    /// Gruppe: an wen die Nachricht geht, wenn die Quelle es weiß (Erwähnung per Kennung, Antwort auf eine Nachricht).
+    public var addressed: Addressing.Target?
+    /// Textstücke zwischen Erwähnungen, um die Nachricht auf dem Bildschirm wiederzufinden (Namen stehen dort anders).
+    public var screenParts: [String]?
 
     public init(id: String, sender: String, text: String, date: Date, isFromMe: Bool,
                 imagePath: String? = nil, imageNote: String? = nil) {
@@ -92,6 +96,11 @@ public struct Conversation: Equatable, Sendable, Identifiable, Codable {
     public var subject: String
     public var account: String
     public var others: [String]
+    /// Mail: `ownHistory` sind eigene Mails an andere, weil es an diese Person noch keine gibt.
+    /// nil = nicht bekannt (Chats: immer dieser Chat).
+    public var historyIsGeneral: Bool?
+    /// Mail: frühere Mails mit derselben Person zu anderen Themen (beide Richtungen), älteste zuerst.
+    public var related: [InboxMessage]?
 
     public init(channel: Channel, chatID: String, name: String, isGroup: Bool, handle: String,
                 messages: [InboxMessage], ownHistory: [String] = [], muted: Bool = false,
@@ -146,7 +155,9 @@ public enum Inbox {
 
     /// Braucht die Unterhaltung eine Antwort? Letzte Nachricht von jemand anderem, nicht zu alt, nicht nur ein
     /// Abschluss. In Gruppen nur, wenn die Person angesprochen ist (Name oder @) oder eine Frage an alle geht.
-    public static func needsReply(_ c: Conversation, myNames: [String], now: Date = Date(), maxAge: TimeInterval = 7 * 86400) -> Bool {
+    public static func needsReply(_ c: Conversation, myNames: [String], now: Date = Date(), maxAge: TimeInterval? = nil) -> Bool {
+        // Mails, die über eine Woche liegen, sind gerade die vergessenen
+        let maxAge = maxAge ?? (c.channel == .mail ? 14 : 7) * 86400
         guard !c.muted, let last = c.last, !last.isFromMe, now.timeIntervalSince(last.date) <= maxAge else { return false }
         let open = c.unanswered
         guard !open.allSatisfy({ isCloser($0.text) }) else { return false }
@@ -156,13 +167,20 @@ public enum Inbox {
         // Kanäle, Newsletter, Broadcasts: nie selbst geschrieben, aber viele Nachrichten
         if c.ownHistory.isEmpty, open.count >= 6 { return false }
         if c.isGroup {
-            // Nur wenn man in den letzten Nachrichten der letzten 3 Tage beim Namen genannt wird
+            // Nur wenn eine der letzten Nachrichten der letzten 3 Tage an einen selbst oder ausdrücklich an alle geht.
+            // Eine Erwähnung von jemand anderem zählt nie, auch wenn der eigene Name darin vorkommt.
             let recent = open.suffix(5).filter { now.timeIntervalSince($0.date) <= 3 * 86400 }
-            let words = Set(recent.map(\.text).joined(separator: " ").lowercased()
-                .split(whereSeparator: { !$0.isLetter }).map(String.init))
-            return myNames.filter { $0.count >= 3 }.contains { words.contains($0.lowercased()) }
+            let given = Addressing.givenNames(myNames)
+            return recent.contains { m in
+                switch Addressing.of(m, in: c, myNames: myNames) {
+                case .me, .everyone: return true
+                case .other: return false
+                case nil: return !given.isDisjoint(with: m.text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
+                }
+            }
         }
-        return true
+        // Mail an mehrere, die jemand anderen anspricht ("Hallo Tom, kannst du …")
+        return !Addressing.mailIsForOther(c, myNames: myNames)
     }
 
     /// Reihenfolge: direkte Fragen und lange Wartezeit zuerst, Gruppen zuletzt.
@@ -171,7 +189,7 @@ public enum Inbox {
         let text = open.map(\.text).joined(separator: " ")
         var p = 0.0
         if text.contains("?") { p += 2 }
-        if c.channel == .mail { p += 0.5 }
+        if c.channel == .mail { p += MailTriage.isJustInfo(c) ? -1.5 : 0.5 }
         if c.isGroup { p -= 1.5 }
         let hours = c.waitingSince.map { now.timeIntervalSince($0) / 3600 } ?? 0
         p += min(3, log(1 + hours))          // wer länger wartet, kommt nach oben (gedeckelt)
@@ -212,8 +230,16 @@ public struct ToneProfile: Equatable, Sendable, Codable {
     public var signOffRate = 0.0
     /// Namen aus den eigenen Begrüßungen ("Hi Jana," -> "jana"): zeigt, an wen der Verlauf ging.
     public var greetedNames: [String] = []
+    /// Von der Quelle bekannt: eigene Mails an andere (true) oder an genau diese Person (false).
+    public var general: Bool?
 
     public init() {}
+
+    public static func build(for c: Conversation) -> ToneProfile {
+        var p = build(from: c.ownHistory)
+        p.general = c.historyIsGeneral
+        return p
+    }
 
     static let greetings = ["hey", "hi", "hallo", "hello", "moin", "servus", "liebe", "lieber", "sehr geehrte", "sehr geehrter",
                             "guten morgen", "guten tag", "dear", "yo", "na"]
@@ -317,6 +343,7 @@ public struct ToneProfile: Equatable, Sendable, Codable {
     /// Mails ohne eigenen Verlauf mit der Person bekommen allgemeine eigene Mails; deren "Hi Jana" sagt nichts
     /// darüber, wie man einen neuen, förmlichen Kontakt anschreibt.
     public func isWith(_ name: String) -> Bool? {
+        if let general { return !general }
         guard !greetedNames.isEmpty else { return nil }
         let parts = Set(ToneSignals.nameTokens(name))
         guard !parts.isEmpty else { return nil }
@@ -324,7 +351,8 @@ public struct ToneProfile: Equatable, Sendable, Codable {
     }
 
     /// Block für das Modell.
-    public func promptText(name: String) -> String {
+    /// `mails`: passende eigene Mails als Vorbild statt der letzten Nachrichten.
+    public func promptText(name: String, mails: [String] = []) -> String {
         guard sampleCount > 0 else { return "Noch keine eigenen Nachrichten an \(name): Ton der anderen Person spiegeln (Anrede, Begrüßung, Schluss, Länge), eher kurz." }
         let general = isWith(name) == false
         var lines = [general
@@ -339,7 +367,11 @@ public struct ToneProfile: Equatable, Sendable, Codable {
             lines.append("- Begrüßung am Anfang: in \(Int(greetingRate * 100)) % der Nachrichten" + (greeting.isEmpty ? "" : " (oft \"\(greeting)\")"))
             lines.append("- Grußformel am Ende: in \(Int(signOffRate * 100)) % der Nachrichten" + (signOff.isEmpty ? "" : " (oft \"\(signOff)\")"))
         }
-        if !examples.isEmpty {
+        if !mails.isEmpty {
+            lines.append(general ? "Echte eigene Mails an andere (nur der Stil zählt, keine Inhalte, Namen oder Termine daraus übernehmen):"
+                : "Echte eigene Mails an \(name) (so klingt die Person: Anrede, Satzbau, Wortwahl, Länge und Gruß übernehmen, aber keine Inhalte oder Termine daraus):")
+            for m in mails { lines.append("<<<\(m)>>>") }
+        } else if !examples.isEmpty {
             lines.append(general ? "Beispiele (eigene Nachrichten an andere Personen):" : "Beispiele (echte eigene Nachrichten an \(name)):")
             for e in examples { lines.append("  » \(e)") }
         }
@@ -362,7 +394,8 @@ public enum Humanize {
     "Danke, so machen wir es."). Höchstens ein Dank. Keine Superlative und \
     Floskeln wie "ideal", "perfekt", "deutlich", "hervorragend", "ich freue mich sehr", "herzlichen Dank für Ihre \
     schnelle und hilfreiche Rückmeldung", "gerne stehe ich für Rückfragen zur Verfügung", "ich hoffe, es geht \
-    Ihnen gut"; englisch nicht "I hope this email finds you well", "perfect", "definitely", "greatly appreciate", \
+    Ihnen gut", und kein Amtsdeutsch: nicht "ich nehme das Angebot für das Interview an, ich wähle den Termin am \
+    Freitag", sondern "danke dir, Freitag um 13 Uhr passt mir gut"; englisch nicht "I hope this email finds you well", "perfect", "definitely", "greatly appreciate", \
     "I wanted to reach out", "sounds great and will help me a lot". Keine Gedankenstriche. Lieber etwas knapp \
     als zu glatt.
     """
@@ -396,10 +429,15 @@ public enum InboxPrompt {
     etwas versprochen ("ich schick dir heute abend…"), greif das auf. Mindestens zwei der drei Vorschläge nennen \
     die Sache beim Namen ("wie lief die klausur?" statt nur "und?"). Lies genau, wem was gehört und wer was \
     will: "unsere boxen sind kaputt" sind die Boxen der anderen Person, nicht deine.
-    5. Mails: vollständig mit Anrede und Gruß wie im Profil, Zeilenumbrüche mit \\n. Chats: kein Gruß am Ende, außer \
+    5. Mails: vollständig mit Anrede und Gruß wie in den echten eigenen Mails, Zeilenumbrüche mit \\n. Antworte auf die \
+    neueste Mail der anderen Person, nicht auf ältere im Verlauf. Nutze den Verlauf: was schon gesagt, geschickt oder \
+    zugesagt wurde, weder noch einmal fragen noch noch einmal ankündigen, und achte darauf, wer was zugesagt hat. \
+    "Früherer Austausch" ist nur Hintergrund: höchstens erwähnen, wenn die neueste Mail sich darauf bezieht. Chats: kein Gruß am Ende, außer \
     das Profil zeigt einen.
     6. Kein Markdown, keine Anführungszeichen um den Text.
-    7. Bilder: "[Bild: …]" im Verlauf beschreibt ein geschicktes Foto, einen Screenshot oder Sticker (lokal \
+    7. Gruppen: antworte nur auf die Nachrichten, die unten als "An dich" stehen. Was andere untereinander besprechen \
+    oder jemand anderen fragen, beantwortest du nicht.
+    8. Bilder: "[Bild: …]" im Verlauf beschreibt ein geschicktes Foto, einen Screenshot oder Sticker (lokal \
     erkannt, kann ungenau sein). Liegen Bilder bei, gehören sie in derselben Reihenfolge zu diesen Nachrichten: \
     schau sie dir genau an. Fragt jemand etwas zum Bild ("was meinst du?", "welches nehmen?", "kannst du das \
     lesen?"), beantworte genau das, konkret mit dem, was zu sehen ist. Erfinde nichts, was weder im Bild noch \
@@ -409,7 +447,8 @@ public enum InboxPrompt {
     """
 
     public static func user(_ c: Conversation, tone: ToneProfile, myName: String, agenda: String, availability: String,
-                            memory: String, now: Date = Date()) -> String {
+                            memory: String, now: Date = Date(), small: Bool = false, notes: String = "", draft: String = "") -> String {
+        if small { return SmallPrompt.replies(c, tone: tone, myName: myName, agenda: agenda, availability: availability, memory: memory, now: now, notes: notes) }
         let df = DateFormatter()
         df.locale = Locale(identifier: "de_DE")
         df.dateFormat = "EEE d. MMM yyyy HH:mm"
@@ -418,7 +457,7 @@ public enum InboxPrompt {
         short.dateFormat = "d.M. HH:mm"
         var lines = ["Jetzt: \(df.string(from: now))",
                      "Kanal: \(c.channel.label)" + (c.isGroup ? " (Gruppe)" : ""),
-                     "Unterhaltung mit: \(c.name)",
+                     "Unterhaltung mit: \(c.name)" + (c.channel == .mail && !c.subject.isEmpty ? " · Betreff: \(c.subject)" : ""),
                      "Die Person heißt: \(myName)",
                      "Verlauf (älteste zuerst; \"Ich\" ist die Person):"]
         var total = 0
@@ -426,12 +465,20 @@ public enum InboxPrompt {
         for m in c.messages.reversed() {
             let who = m.isFromMe ? "Ich" : (m.sender.isEmpty ? c.name : m.sender)
             let line = "[\(short.string(from: m.date))] \(who): \(String(m.promptText.prefix(c.channel == .mail ? 3000 : 900)))"
-            if total + line.count > 6000 { break }
+            if total + line.count > (c.channel == .mail ? 9000 : 6000), !block.isEmpty { break }
             block.insert(line, at: 0)
             total += line.count
         }
         lines.append("<<<\n" + block.joined(separator: "\n") + "\n>>>")
-        lines.append(tone.promptText(name: c.name))
+        if c.channel == .mail, let related = c.related, !related.isEmpty {
+            lines.append("Früherer Austausch mit \(c.name) zu anderen Themen (nur Hintergrund):")
+            for m in related.suffix(4) {
+                lines.append("[\(short.string(from: m.date))] \(m.isFromMe ? "Ich" : c.name): \(String(m.text.replacingOccurrences(of: "\n", with: " ").prefix(450)))")
+            }
+        }
+        let question = c.unanswered.map(\.text).joined(separator: "\n")
+        lines.append(tone.promptText(name: c.name, mails: c.channel != .mail ? [] : MailStyle.examples(
+            c.ownHistory, question: question, language: replyLanguage(c), address: address(c, tone: tone))))
         lines += toneRules(c, tone: tone)
         if let lang = replyLanguage(c) {
             lines.append("Antwortsprache: \(languageName(lang)) (die letzte Nachricht von \(c.name) ist auf \(languageName(lang))). "
@@ -440,7 +487,19 @@ public enum InboxPrompt {
         if !availability.isEmpty { lines.append(availability) }
         if !agenda.isEmpty { lines.append("Kalender (nächste Tage):\n" + agenda) }
         if !memory.isEmpty { lines.append("Gedächtnis (frühere Links, Nachrichten, Fakten; nur wenn passend):\n" + memory) }
-        lines.append("Schlage drei Antworten auf die unbeantworteten Nachrichten von \(c.name) vor.")
+        if c.isGroup {
+            let mine = Addressing.forMe(c, myNames: myName.split(separator: " ").map(String.init), now: now)
+            for m in mine { lines.append("An dich\(m.sender.isEmpty ? "" : " von \(m.sender)"): \(String(m.promptText.prefix(500)))") }
+            lines.append("Schlage drei Antworten " + (mine.isEmpty ? "auf die letzte Nachricht vor." : "genau darauf vor."))
+        } else if !notes.isEmpty {
+            lines.append(MailNotes.task(notes, c, draft: draft))
+        } else if c.isFollowUp {
+            lines.append(FollowUp.task(c))
+        } else if c.channel == .mail {
+            lines.append("Schlage drei Antworten auf die neueste Mail von \(c.name) vor.")
+        } else {
+            lines.append("Schlage drei Antworten auf die unbeantworteten Nachrichten von \(c.name) vor.")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -453,7 +512,10 @@ public enum InboxPrompt {
         switch ToneSignals.address(c.unanswered.map(\.text).joined(separator: "\n")) {
         case .du: return .du
         case .sie: return .sie
-        case .none: return nil
+        case .none:
+            // "Guten Tag … Mit freundlichen Grüßen" ohne ein einziges "Sie": trotzdem förmlich
+            guard c.channel == .mail, let t = c.unanswered.last?.text.lowercased() else { return nil }
+            return ["mit freundlichen grüßen", "mit freundlichen grüssen", "sehr geehrte", "freundliche grüße"].contains { t.contains($0) } ? .sie : nil
         }
     }
 
@@ -628,6 +690,15 @@ public enum InboxPrompt {
 
     static func tidy(_ text: String, _ c: Conversation, tone: ToneProfile) -> String {
         var t = text.replacingOccurrences(of: " — ", with: ", ").replacingOccurrences(of: "—", with: "-")
+        // "Hallo Lena,\n\nIch …" -> klein weiter, außer die Person macht es in ihren eigenen Mails selbst groß
+        if c.channel == .mail, language(of: t) == "de", let r = t.range(of: #"^[^\n]{2,60},\n+"#, options: .regularExpression) {
+            let ownBig = c.ownHistory.filter { m in
+                guard let o = m.range(of: #"^[^\n]{2,60},\n+"#, options: .regularExpression) else { return false }
+                let rest = String(m[o.upperBound...])
+                return SmallPrompt.lowercasedStart(rest) != rest
+            }.count
+            if ownBig * 2 <= c.ownHistory.count { t = String(t[..<r.upperBound]) + SmallPrompt.lowercasedStart(String(t[r.upperBound...])) }
+        }
         guard c.channel != .mail, tone.isWith(c.name) != false, tone.sampleCount >= 4 else { return t }
         if tone.emojiRate == 0, tone.sampleCount >= 6, !c.unanswered.contains(where: { ToneSignals.hasEmoji($0.text) }) {
             t = String(String.UnicodeScalarView(t.unicodeScalars.filter { !ToneSignals.isEmoji($0) && $0.value != 0xFE0F && $0.value != 0x200D }))
@@ -686,7 +757,7 @@ public enum MailBody {
     public static func isAutomated(sender: String, subject: String) -> Bool {
         let s = sender.lowercased(), sub = subject.lowercased()
         let senders = ["noreply", "no-reply", "donotreply", "do-not-reply", "notification", "notifications", "newsletter",
-                       "mailer-daemon", "postmaster", "news@", "info@", "updates@", "digest", "calendar-notification", "bounce"]
+                       "mailer-daemon", "postmaster", "news@", "updates@", "digest", "calendar-notification", "bounce"]
         let subjects = ["automatic reply", "automatische antwort", "out of office", "abwesenheit", "accepted:", "angenommen:",
                         "declined:", "abgelehnt:", "tentative:", "tentatively accepted:", "mit vorbehalt", "undeliverable", "unzustellbar",
                         "new time proposed:", "neue uhrzeit vorgeschlagen:", "registration confirmed", "anmeldung bestätigt",

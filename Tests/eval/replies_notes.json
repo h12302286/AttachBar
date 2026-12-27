@@ -1,0 +1,158 @@
+{
+ "now": "2026-01-05T09:00:00Z",
+ "myName": "Alex Winter",
+ "cases": [
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Tom Weber",
+   "subject": "Treffen",
+   "messages": [
+    {
+     "from": "Tom Weber",
+     "text": "Hi Alex,\n\npasst dir Dienstag um 14 Uhr für das Treffen im Büro?\n\nLiebe Grüße\nTom",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "ja passt aber erst ab 15 uhr",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "15 Uhr"
+     ]
+    ]
+   },
+   "own": [
+    "Hi Tom,\n\ndanke dir, passt so.\n\nLiebe Grüße\nAlex",
+    "Hi Tom,\n\nschick ich dir morgen.\n\nLiebe Grüße\nAlex"
+   ]
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Petra Kessler",
+   "subject": "Unterlagen",
+   "messages": [
+    {
+     "from": "Petra Kessler",
+     "text": "Guten Tag Alex Winter,\n\nkönnten Sie mir bitte die unterschriebenen Unterlagen zusenden?\n\nMit freundlichen Grüßen\nPetra Kessler",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "schick ich bis freitag, frag ob per mail reicht",
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "Freitag"
+     ],
+     [
+      "Mail"
+     ]
+    ],
+    "none": [
+     "frag ob"
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "Workshop",
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hallo Alex,\n\nwir planen im Februar einen Workshop zu Prototyping. Hast du Lust, einen Teil zu übernehmen?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "leider keine zeit im februar, gerne nächstes mal",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "leider",
+      "keine Zeit"
+     ],
+     [
+      "Februar"
+     ],
+     [
+      "nächstes Mal",
+      "nächsten Mal"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Sam Porter",
+   "subject": "Quote",
+   "messages": [
+    {
+     "from": "Sam Porter",
+     "text": "Hi Alex,\n\nattached is the quote for the website. Does it work for you?\n\nBest,\nSam",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "passt, aber bitte noch ohne shop, dann unterschreib ich",
+   "expect": {
+    "language": "en",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "shop"
+     ],
+     [
+      "sign"
+     ]
+    ],
+    "none": [
+     "Shop ist",
+     "bitte"
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Mia Berg",
+   "subject": "Radtour",
+   "messages": [
+    {
+     "from": "Mia Berg",
+     "text": "Hi Alex,\n\nkommst du am Samstag mit auf die Radtour? Wir starten um 9 Uhr am Bahnhof.\n\nLG Mia",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "bin dabei, bring noch 2 freunde mit",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "dabei"
+     ],
+     [
+      "2",
+      "zwei"
+     ],
+     [
+      "Freunde"
+     ]
+    ]
+   }
+  }
+ ]
+}

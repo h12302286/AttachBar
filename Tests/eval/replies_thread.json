@@ -1,0 +1,250 @@
+{
+ "now": "2026-12-09T10:00:00Z",
+ "myName": "Alex Winter",
+ "events": [],
+ "cases": [
+  {
+   "cat": "mail-thread",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "Angebot Nordlicht Robotics",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF oder reicht dir die Tabelle?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "me",
+     "text": "Hi Lena,\n\nich schicke dir das Angebot für Nordlicht Robotics bis Freitag.\n\nViele Grüße\nAlex",
+     "minutesAgo": 5800
+    },
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nich habe das Angebot noch nicht bekommen. Kommt das noch?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "maxWords": 60,
+    "language": "de",
+    "mentions": [
+     [
+      "angebot"
+     ]
+    ],
+    "none": [
+     "Sehr geehrte",
+     "Mit freundlichen"
+    ]
+   }
+  },
+  {
+   "cat": "mail-formal",
+   "channel": "mail",
+   "name": "Petra Kessler",
+   "subject": "Seminar Ethik: Hausarbeit",
+   "own": [
+    "Hallo Frau Kessler,\n\nvielen Dank für die Unterlagen. Ich melde mich bis Mittwoch bei Ihnen.\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\nkönnten Sie mir bitte noch die Raumnummer schicken?\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\ndas passt, ich komme direkt in Ihr Büro.\n\nMit freundlichen Grüßen\nAlex Winter"
+   ],
+   "messages": [
+    {
+     "from": "me",
+     "text": "Hallo Frau Kessler,\n\nanbei meine Gliederung für die Hausarbeit.\n\nMit freundlichen Grüßen\nAlex Winter",
+     "minutesAgo": 4300
+    },
+    {
+     "from": "Petra Kessler",
+     "text": "Hallo Herr Winter,\n\ndanke für die Gliederung. Das zweite Kapitel ist mir noch zu breit. Können Sie es eingrenzen und mir die Gliederung noch einmal schicken?\n\nMit freundlichen Grüßen\nPetra Kessler",
+     "minutesAgo": 90
+    }
+   ],
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "maxWords": 80,
+    "language": "de",
+    "mentions": [
+     [
+      "gliederung",
+      "kapitel"
+     ]
+    ],
+    "none": [
+     "Hi ",
+     "Liebe Grüße"
+    ]
+   }
+  },
+  {
+   "cat": "mail-english",
+   "channel": "mail",
+   "name": "Sam Porter",
+   "subject": "Slides for the workshop",
+   "own": [
+    "Hi Sam,\n\nsounds good, I'll send it over tomorrow.\n\nBest,\nAlex",
+    "Hi Sam,\n\nthanks, got it. Do you need anything else from me?\n\nBest,\nAlex",
+    "Hi Sam,\n\nquick question: which version of the slides should I use?\n\nBest,\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Sam Porter",
+     "text": "Hi Alex,\n\nthe slides look good. Could you add one page about the budget?\n\nBest,\nSam",
+     "minutesAgo": 45
+    }
+   ],
+   "expect": {
+    "greeting": true,
+    "signOff": true,
+    "maxWords": 60,
+    "language": "en",
+    "mentions": [
+     [
+      "budget",
+      "page",
+      "slide"
+     ]
+    ],
+    "none": [
+     "Dear"
+    ]
+   }
+  },
+  {
+   "cat": "mail-old-topic",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "Schlüssel Lagerraum",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF oder reicht dir die Tabelle?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nder Beamer ist bestellt.\n\nViele Grüße\nLena",
+     "minutesAgo": 7000
+    },
+    {
+     "from": "me",
+     "text": "Hi Lena,\n\nsuper, danke dir.\n\nViele Grüße\nAlex",
+     "minutesAgo": 6900
+    },
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nhast du noch den Schlüssel für den Lagerraum?\n\nViele Grüße\nLena",
+     "minutesAgo": 30
+    }
+   ],
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "maxWords": 50,
+    "language": "de",
+    "mentions": [
+     [
+      "schlüssel"
+     ]
+    ],
+    "none": [
+     "Beamer"
+    ]
+   }
+  },
+  {
+   "cat": "group-me",
+   "channel": "whatsapp",
+   "name": "Radgruppe",
+   "group": true,
+   "own": [
+    "bin dabei",
+    "ja passt",
+    "ich bring was mit",
+    "kann leider nicht",
+    "wann geht's los?",
+    "ok bis dann"
+   ],
+   "messages": [
+    {
+     "from": "Tom",
+     "text": "@Mia bringst du das zelt mit?",
+     "minutesAgo": 40
+    },
+    {
+     "from": "Mia",
+     "text": "ja klar",
+     "minutesAgo": 38
+    },
+    {
+     "from": "Tom",
+     "text": "@Alex hast du noch die luftpumpe?",
+     "minutesAgo": 10
+    },
+    {
+     "from": "Tom",
+     "text": "@Mia und denk an die heringe",
+     "minutesAgo": 8
+    }
+   ],
+   "expect": {
+    "maxWords": 20,
+    "language": "de",
+    "mentions": [
+     [
+      "pumpe"
+     ]
+    ],
+    "none": [
+     "zelt",
+     "hering"
+    ]
+   }
+  },
+  {
+   "cat": "group-all",
+   "channel": "whatsapp",
+   "name": "Radgruppe",
+   "group": true,
+   "own": [
+    "bin dabei",
+    "ja passt",
+    "ich bring was mit",
+    "kann leider nicht",
+    "wann geht's los?",
+    "ok bis dann"
+   ],
+   "messages": [
+    {
+     "from": "Tom",
+     "text": "wer ist samstag bei der tour zum see dabei?",
+     "minutesAgo": 30
+    },
+    {
+     "from": "Mia",
+     "text": "ich!",
+     "minutesAgo": 20
+    }
+   ],
+   "expect": {
+    "maxWords": 20,
+    "language": "de",
+    "mentions": [
+     [
+      "samstag",
+      "tour",
+      "see",
+      "dabei"
+     ]
+    ]
+   }
+  }
+ ]
+}

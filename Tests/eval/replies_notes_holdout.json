@@ -1,0 +1,188 @@
+{
+ "now": "2026-01-05T09:00:00Z",
+ "myName": "Alex Winter",
+ "cases": [
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Dr. Jonas Reuter",
+   "subject": "Gutachten",
+   "messages": [
+    {
+     "from": "Dr. Jonas Reuter",
+     "text": "Sehr geehrter Alex Winter,\n\nbis wann benötigen Sie das Gutachten?\n\nMit freundlichen Grüßen\nJonas Reuter",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "bis 20.2., wenn das nicht geht reicht auch 25.2.",
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "20.2",
+      "20. Februar",
+      "20.02"
+     ],
+     [
+      "25.2",
+      "25. Februar",
+      "25.02"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "Präsentation",
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hallo Alex,\n\nich habe die Präsentation fertig. Magst du drüberschauen?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "folie 4 zu voll, rest super, kann sie morgen zeigen",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "Folie 4"
+     ],
+     [
+      "voll"
+     ],
+     [
+      "morgen"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Sam Porter",
+   "subject": "Interview",
+   "messages": [
+    {
+     "from": "Sam Porter",
+     "text": "Hi Alex,\n\nwould you be up for a short interview about your project next week?\n\nCheers,\nSam",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "yes, but max 30 min, prefer wednesday",
+   "expect": {
+    "language": "en",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "30"
+     ],
+     [
+      "Wednesday"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Petra Kessler",
+   "subject": "Rechnung 118",
+   "messages": [
+    {
+     "from": "Petra Kessler",
+     "text": "Guten Tag Alex Winter,\n\ndie Rechnung 118 ist noch offen. Wann dürfen wir mit der Zahlung rechnen?\n\nMit freundlichen Grüßen\nPetra Kessler",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "ist gestern überwiesen worden",
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "gestern"
+     ],
+     [
+      "überwiesen"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Tom Weber",
+   "subject": "Raum",
+   "messages": [
+    {
+     "from": "Tom Weber",
+     "text": "Hi Alex,\n\nhaben wir für Donnerstag schon einen Raum?\n\nLiebe Grüße\nTom",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "nein noch nicht, frag ob er im 3. stock schauen kann",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "noch nicht",
+      "noch keinen"
+     ],
+     [
+      "3."
+     ],
+     [
+      "kannst du",
+      "könntest du"
+     ]
+    ],
+    "none": [
+     "ob er",
+     "kann er"
+    ]
+   },
+   "own": [
+    "Hi Tom,\n\ndanke dir, passt so.\n\nLiebe Grüße\nAlex",
+    "Hi Tom,\n\nschick ich dir morgen.\n\nLiebe Grüße\nAlex"
+   ]
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Mia Berg",
+   "subject": "Abendessen",
+   "messages": [
+    {
+     "from": "Mia Berg",
+     "text": "Hi Alex,\n\nsollen wir am Freitag zusammen essen gehen?\n\nLG Mia",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "gern, italiener um 19:30",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "19:30"
+     ],
+     [
+      "Italien"
+     ]
+    ]
+   }
+  }
+ ]
+}

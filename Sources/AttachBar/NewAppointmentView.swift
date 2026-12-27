@@ -117,8 +117,7 @@ struct NewAppointmentView: View {
                         Label("Add to calendar", systemImage: "calendar.badge.plus")
                             .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                             .padding(.horizontal, 18).padding(.vertical, 10)
-                            .background(Capsule().fill(LinearGradient(colors: [Glow.colors[0], Glow.colors[2]],
-                                                                      startPoint: .leading, endPoint: .trailing)))
+                            .background(Capsule().fill(Look.accent))
                     }
                     .buttonStyle(.plain)
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -143,8 +142,7 @@ struct NewAppointmentView: View {
         VStack(alignment: .leading, spacing: 12, content: content)
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color.primary.opacity(0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))
+            .background(CardSurface())
     }
 
     private func fill() async {

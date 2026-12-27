@@ -41,11 +41,13 @@ final class GlowOverlay {
         model.cornerRadius = min(18, max(6, field.height / 2.5))
         model.duration = duration
         model.start = Date()
+        model.running = true
         panel.orderFrontRegardless()
         hideTask?.cancel()
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(duration + 0.05))
             guard let self, !Task.isCancelled else { return }
+            self.model.running = false
             self.panel.orderOut(nil)
         }
     }
@@ -54,6 +56,8 @@ final class GlowOverlay {
 @MainActor
 final class GlowModel: ObservableObject {
     @Published var cornerRadius: CGFloat = 10
+    /// Nur während das Panel zu sehen ist: sonst rechnet die Animation unsichtbar weiter.
+    @Published var running = false
     var duration = 0.7
     var start = Date()
 }
@@ -62,7 +66,7 @@ struct GlowView: View {
     @ObservedObject var model: GlowModel
 
     var body: some View {
-        TimelineView(.animation) { t in
+        TimelineView(.animation(paused: !model.running)) { t in
             let p = min(1, max(0, t.date.timeIntervalSince(model.start) / model.duration))
             GlowSweep(progress: p, cornerRadius: model.cornerRadius)
                 .padding(GlowOverlay.pad)
@@ -109,8 +113,13 @@ final class ReplyOptionsModel: ObservableObject {
     @Published var width: CGFloat = 420
     @Published var appeared = false
     @Published var loading = false
+    /// Der Schlüssel fürs gewählte Modell ist nicht lesbar: Das kleine Modell auf dem Mac hat geschrieben.
+    @Published var locked = false
     /// Mail (Briefstil, blau, mehrzeilige Vorschau) oder Chat (Sprechblasen, grün).
     @Published var mail = false
+    /// Mail: zweite Zeile im Kopf (Tipp mit den Stichworten); leer: "Full drafts in your tone". `rows`: Platzhalter beim Laden.
+    @Published var note = ""
+    var rows = 3
     /// Antwort unter der Maus (nil: keine) und die gerade per Doppelklick gewählte (kurzes Aufleuchten).
     @Published var hovered: Int?
     @Published var pressed: Int?
@@ -150,7 +159,9 @@ final class ReplyOptionsController {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.75)) { self.model.hovered = i }
         }
         view.onRowClick = { [weak self] i, count in
-            guard let self, self.model.items.indices.contains(i) else { return }
+            guard let self else { return }
+            if i == ReplyOptionsView.unlockRow { Keychain.unlock(asked: true); return }
+            guard self.model.items.indices.contains(i) else { return }
             if count >= 2 {
                 withAnimation(.spring(response: 0.2, dampingFraction: 0.6)) { self.model.pressed = i }
                 // Kurz aufleuchten lassen, dann einsetzen
@@ -171,6 +182,7 @@ final class ReplyOptionsController {
     }()
 
     var isVisible: Bool { panel.isVisible }
+    var isLocked: () -> Bool = { false }
     private var lastField: CGRect?
     private var lastCaret: CGRect?
     /// Platz ohne Verschieben (rechtsbündig über dem Feld) und Beginn des aktuellen Ziehens.
@@ -216,6 +228,7 @@ final class ReplyOptionsController {
         model.selected = 0
         model.hovered = nil
         model.name = name
+        model.locked = isLocked()
         model.width = Self.width(for: field)
         model.appeared = false
         layout(field: field, caret: caret)
@@ -240,6 +253,7 @@ final class ReplyOptionsController {
         model.selected = 0
         model.hovered = nil
         model.name = name
+        model.locked = isLocked()
         model.width = Self.width(for: field)
         model.appeared = false
         layout(field: field, caret: caret)
@@ -333,7 +347,7 @@ struct ReplyOptionsView: View {
     @ObservedObject var model: ReplyOptionsModel
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { t in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.appeared)) { t in
             let angle = t.date.timeIntervalSince(model.start) * 40
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 7) {
@@ -346,7 +360,7 @@ struct ReplyOptionsView: View {
                         Text(model.mail ? (model.name.isEmpty ? "Mail reply" : "Reply to \(model.name)")
                                         : (model.name.isEmpty ? "Chat replies" : "Reply to \(model.name)"))
                             .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        Text(model.mail ? "Full drafts in your tone" : "Short replies in your tone")
+                        Text(model.mail ? (model.note.isEmpty ? "Full drafts in your tone" : model.note) : "Short replies in your tone")
                             .font(.system(size: 10)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -355,8 +369,9 @@ struct ReplyOptionsView: View {
                     Text("↑↓  ↩  esc").font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
                 }
                 .padding(.horizontal, 4)
+                if model.locked { unlockNote }
                 if model.loading {
-                    ForEach(0..<3, id: \.self) { i in
+                    ForEach(0..<(model.mail ? model.rows : 3), id: \.self) { i in
                         VStack(alignment: .leading, spacing: 5) {
                             RoundedRectangle(cornerRadius: 3).fill(.primary.opacity(0.10)).frame(width: 70, height: 9)
                             RoundedRectangle(cornerRadius: 4).fill(.primary.opacity(0.07)).frame(width: [240, 180, 210][i], height: 12)
@@ -398,6 +413,22 @@ struct ReplyOptionsView: View {
         }
     }
 
+    static let unlockRow = 99
+
+    private var unlockNote: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "key.fill").font(.system(size: 10)).foregroundStyle(.orange)
+            Text("Simple replies: your AI key is locked").font(.system(size: 11)).lineLimit(1)
+            Spacer(minLength: 4)
+            Text("Unlock").font(.system(size: 11, weight: .semibold)).foregroundStyle(.orange)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.orange.opacity(model.hovered == Self.unlockRow ? 0.22 : 0.12)))
+        .background(GeometryReader { g in Color.clear.preference(key: RowFramesKey.self, value: [Self.unlockRow: g.frame(in: .named("card"))]) })
+        .help("Click, enter your Mac password and choose Always Allow. Then your own AI model writes again.")
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+    }
+
     /// Mail: Blau bis Violett. Chat: Grün bis Türkis.
     private var accent: [Color] {
         model.mail ? [Color(red: 0.25, green: 0.52, blue: 1.0), Color(red: 0.50, green: 0.38, blue: 0.98)]
@@ -432,7 +463,7 @@ struct ReplyOptionsView: View {
                 }
                 .foregroundStyle(LinearGradient(colors: accent, startPoint: .leading, endPoint: .trailing))
                 .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Capsule().fill(Color.primary.opacity(0.07)))
+                .background(Capsule().fill(Look.tint.opacity(0.07)))
                 .opacity(hover ? 1 : 0)
                 .offset(x: hover ? 0 : 6)
             }
@@ -448,7 +479,7 @@ struct ReplyOptionsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, on ? 10 : 0).padding(.vertical, on ? 8 : 0)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(on ? 0.05 : 0)))
+                        .fill(Look.tint.opacity(on ? 0.05 : 0)))
                     .overlay(alignment: .leading) {
                         if on {
                             RoundedRectangle(cornerRadius: 1.5).fill(LinearGradient(colors: accent, startPoint: .top, endPoint: .bottom))
@@ -468,7 +499,7 @@ struct ReplyOptionsView: View {
                         UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, bottomTrailingRadius: 3,
                                                topTrailingRadius: 12, style: .continuous)
                             .fill(on ? AnyShapeStyle(LinearGradient(colors: accent.map { $0.opacity(0.28) }, startPoint: .leading, endPoint: .trailing))
-                                     : AnyShapeStyle(Color.primary.opacity(0.06)))
+                                     : AnyShapeStyle(Look.tint.opacity(0.06)))
                     )
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 2)
@@ -479,7 +510,7 @@ struct ReplyOptionsView: View {
         .background(
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(on ? 0.08 : hover ? 0.05 : 0))
+                    .fill(Look.tint.opacity(on ? 0.08 : hover ? 0.05 : 0))
                 // Beim Überfahren ein weicher farbiger Schein von links
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(LinearGradient(colors: [accent[0].opacity(0.18), accent[1].opacity(0.08), .clear],

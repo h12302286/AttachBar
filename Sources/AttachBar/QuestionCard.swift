@@ -142,7 +142,7 @@ struct QuestionCardView: View {
     @State private var hoverClose = false
 
     var body: some View {
-        TimelineView(.animation) { t in
+        TimelineView(.animation(paused: !model.appeared)) { t in
             let angle = t.date.timeIntervalSinceReferenceDate * 40
             card(angle: angle)
                 .padding(14)
@@ -199,7 +199,7 @@ struct QuestionCardView: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 18, height: 18)
-                    .background(Circle().fill(Color.primary.opacity(hoverClose ? 0.12 : 0.05)))
+                    .background(Circle().fill(Look.tint.opacity(hoverClose ? 0.12 : 0.05)))
             }
             .buttonStyle(.plain)
             .onHover { hoverClose = $0 }
@@ -290,7 +290,7 @@ private struct CardButton: View {
                 Text(title).font(.system(size: 11, weight: .semibold))
             }
             .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(Capsule().fill(Color.primary.opacity(hover ? 0.13 : 0.07)))
+            .background(Capsule().fill(Look.tint.opacity(hover ? 0.13 : 0.07)))
             .overlay(Capsule().strokeBorder(LinearGradient(colors: [Glow.colors[0], Glow.colors[2]], startPoint: .leading, endPoint: .trailing),
                                             lineWidth: 1).opacity(hover ? 0.9 : 0))
             .scaleEffect(hover ? 1.04 : 1)

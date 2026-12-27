@@ -1,8 +1,10 @@
+<p align="center"><img src="docs/logo.png" width="128" alt="AttachBar logo: a paperclip holding a glowing bar"></p>
+
 # AttachBar
 
-**A writing assistant for your Mac that knows what you know.** It completes your sentences in any app,
-prepares replies to your messages in your own tone, finds the link you are about to look for, and gets you ready
-for your meetings.
+**Answers your mails the way you write.** Hit Reply in Outlook, Apple Mail or Gmail and three finished answers are
+there, in your own tone. Or type a few keywords and get the whole mail. It also completes your sentences in any app,
+finds the link you are about to look for, and gets you ready for your meetings.
 It lives in the menu bar, works in every app, and keeps your data on your Mac.
 
 [![CI](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml/badge.svg)](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml)
@@ -10,15 +12,17 @@ It lives in the menu bar, works in every app, and keeps your data on your Mac.
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue)
 
 <p align="center">
-  <img src="docs/reply.png" width="49%" alt="Three replies in your tone, right above the WhatsApp input field">
+  <img src="docs/reply.png" width="49%" alt="Three replies in your tone, right above the input field">
   <img src="docs/rewrite.png" width="49%" alt="Improve any selected text with ⌥R">
 </p>
 
 **Highlights**
 
+- **Mail comes first.** Full answers with greeting and sign-off, free times from your calendar, mails from keywords,
+  and a list of your own mails nobody has answered yet.
 - **Writes like you.** It learns from your own sent messages how you write with each person: language,
   length, Du or Sie, greetings, emojis. Replies sound like you, not like a chatbot.
-- **Works everywhere.** Any text field in any app: WhatsApp, Messages, Mail, Outlook, Slack, Notion, the browser.
+- **Works everywhere.** Any text field in any app: Outlook, Mail, Gmail, Slack, Notion, the browser.
 - **Knows your context.** Your calendar, contacts, the chat that is open and what you just read, so a
   suggested time is really free and an address is really the right one.
 - **Your data stays on your Mac.** Messages are read locally. With Apple Intelligence the writing happens on your
@@ -37,6 +41,10 @@ AttachBar is open source and not notarized by Apple, so the first launch needs o
 AttachBar, click *Done* in the warning, then go to **System Settings → Privacy & Security**, scroll down and
 click **Open Anyway**. You only do this once.
 
+After an update, macOS treats AttachBar as a new app for the same reason. It may ask you to turn on Accessibility and
+Full Disk Access again, and it asks once for your Mac password so AttachBar can read its Keychain entry. Click
+*Always Allow* there.
+
 **Option B: one line in the Terminal.** Downloads the latest release, installs it and opens it:
 
 ```bash
@@ -54,7 +62,7 @@ curl -fsSL https://raw.githubusercontent.com/h12302286/AttachBar/main/scripts/in
 
 AttachBar opens a short setup guide:
 
-1. **Permissions.** Accessibility (required), plus Full Disk Access for WhatsApp and Messages, Calendar and
+1. **Permissions.** Accessibility (required), plus Full Disk Access for Apple Mail, Calendar and
    Contacts (optional). Each shows a live check mark once granted.
 2. **Your AI.** Apple Intelligence (free, no key), Gemini, Claude or local only. A key is stored in your macOS
    Keychain. Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (free tier) or
@@ -65,6 +73,12 @@ AttachBar opens a short setup guide:
 
 You can run the setup again any time from the menu bar icon → *Setup …*.
 
+### Windows
+
+While a window like Meetings or the Message Center is open, AttachBar has an icon in the Dock and shows up in ⌘ Tab.
+Switch to another app and these windows step aside; click the Dock icon to get them back as they were. You can turn
+this off in *Settings → General*.
+
 ### The menu bar panel
 
 <p align="center">
@@ -74,7 +88,7 @@ You can run the setup again any time from the menu bar icon → *Setup …*.
 
 Click the paperclip in the menu bar: status and the active AI model at a glance, **Pause** for everything,
 each tool as a tile you switch on or off with one click, and quick access to the Message Center and the
-quick picker. **Settings** are sorted into pages (General, AI model, Writing, Shortcuts, Knowledge, Memory,
+quick picker. **Settings** are sorted into pages (General, AI model, Writing, Voice & meetings, Shortcuts, Knowledge, Memory,
 Connections, Files & images), with live permission status and your API key shown as saved or missing.
 
 ### Updating
@@ -101,12 +115,22 @@ It stays quiet where it would get in the way: terminals, code in editors, passwo
 
 ![Message Center with conversations waiting for a reply](docs/message-center.png)
 
-All conversations that are waiting for your reply, from WhatsApp, iMessage, Apple Mail and Outlook
-(Microsoft 365), in one window. For each one AttachBar suggests three replies **in the tone you use with that
-person on that channel**: greeting, sign-off, Du or Sie, length, emojis. Pick one, edit it, send it, with
-five seconds to undo.
+All mails that are waiting for your reply, from Apple Mail and Outlook (Microsoft 365), in one window. For each one AttachBar suggests three replies **in the tone you use with that
+person**: greeting, sign-off, Du or Sie, length. Pick one, edit it, and send it with five seconds to undo,
+or save it as a draft and finish it in your mail app.
 
-### Three replies right in WhatsApp and Messages
+- **Keywords.** Type "yes, but only from 3 pm, ask for the slides" and get the finished mail.
+- **Waiting for them.** Your own mails with a question nobody has answered after three days, with a friendly reminder ready.
+- **Just for your information.** Mails that ask nothing of you are folded away at the bottom.
+
+### Mails from keywords, right in Outlook, Apple Mail and Gmail
+
+Hit Reply, type a few keywords and press **⌥R** with nothing selected. AttachBar writes the finished mail from them,
+with nothing left out and nothing invented. **Return** replaces your keywords with it.
+
+### Optional: three replies right in WhatsApp and Messages
+
+This is **off by default**. Turn it on in *Settings → Writing → Chats*.
 
 <img src="docs/reply.png" width="520" alt="Reply card with three suggestions">
 
@@ -129,6 +153,11 @@ meaning and an example. **Tab** replaces the selection in text fields (or copies
 alternative, a click copies any word, **esc** closes. It translates into your system language, and text that is
 already in your language into English. You can pick another target language in Settings.
 
+Click the languages at the top right of the card to translate from or into another one, just this once or always.
+
+With Apple Intelligence or *Local only*, Apple's own translator does this offline: the translation, plus the whole sentence
+for context when you select a single word (no alternatives or synonyms).
+
 ### ⌥R Improve anything you select
 
 <img src="docs/rewrite.png" width="520" alt="Improved text with highlighted changes and alternatives">
@@ -137,6 +166,26 @@ Select a sentence, a paragraph or a whole mail and press **⌥R**. You get a bet
 and grammar fixed, in the same language, tone and structure, with every changed word highlighted. **↑↓** to
 choose between the improved version, *only corrected* (your wording, just the mistakes fixed), a shorter one
 and one in another tone; **Return** or **Tab** replaces the selection, **esc** closes.
+
+### Hold right ⌘ Dictate in any app
+Hold the **right ⌘ key**, speak, let go: the text appears where your cursor is. Needs **macOS 26** or later.
+
+- **No limits and no audio in the cloud.** Apple's speech recognition turns speech into text on your Mac.
+- **Cleaned up.** Fillers and stutters go, punctuation comes in. Your AI model does the finer work, such as
+  "at three, no, at four". Without a model you still get text without fillers.
+- **Two languages at once**, for example German and English, without switching.
+- **Your words.** Add names and terms to a list in Settings → Voice & meetings, or shortcuts such as
+  "my address = Example Street 1".
+- **Hands-free:** press the key twice, and once more to finish. **esc** cancels.
+- **Say how it should look:** "Komma", "Punkt", "Fragezeichen", "neuer Absatz", "Stichpunkt …" or "erstens …, zweitens …"
+  become punctuation and lists. "Das ist ein guter Punkt" stays a sentence.
+- **English words in German text** ("Follow-up", "Use Case") are part of the vocabulary.
+- **The small bar** can be dragged anywhere and stays there.
+- **Edit by voice:** select text, hold **⇧** and the key, and say what should change ("make this shorter").
+
+Pick the key in the menu bar panel, right on the **Dictate** tile (right ⌘, right ⌥, fn, left ⌃ …), or record your own shortcut
+to start and stop. If you use right ⌘ for shortcuts, they keep working: pressing any other
+key cancels the dictation.
 
 ### Links you were about to search for
 Type "Here is the link to the summer party:" in a chat or mail and AttachBar looks up the link in your own mails
@@ -151,7 +200,23 @@ chats: what it is about, the last status, open points and questions to ask, with
 
 - **Add appointments** right in the window, to the calendar you choose (iCloud, Outlook, Google, any calendar on
   your Mac).
-- **Appointments you agreed on** in a chat or mail are spotted and suggested. Nothing is added without your OK.
+- **Appointments you agreed on** in a chat or mail are spotted, and you get a macOS notification with *Add to
+  calendar*. Nothing is added without your OK.
+
+### ⌃⌥N Meeting notes with live hints
+When a call starts, AttachBar asks if it should take notes. It writes down your microphone and the sound of the call,
+separately, so the notes know what you said and what the others said. Needs **macOS 26** or later.
+
+- **During the meeting** a small card shows what is still open from your preparation and your own notes, and ticks off
+  what was covered. With Gemini or Claude it also gives hints with their source, for example the number from your last
+  offer when somebody asks for it.
+- **Afterwards** you get a summary with decisions, open questions and tasks. One click puts a task into Reminders.
+- **All notes** are in the *Notes* tab of the Meetings window (**⌥⌘K**), with search and *Save as file*. While notes are
+  running, you see the transcript there live.
+- **The next time** you meet the same people, those notes are part of the preparation.
+
+**Ask everyone first.** AttachBar never starts by itself. In many countries, including Germany (§ 201 StGB), recording
+a conversation without consent can be a crime.
 
 ### WhatsApp assistant in your own chat (optional)
 Write "attachbar" to yourself in WhatsApp and connect it in the Meetings window. From then on you can write to your
@@ -175,12 +240,13 @@ search for the next file, so you can collect files from different places; **Ente
 Every tool shortcut can be changed or removed in Settings → Shortcuts.
 
 ### Memory
-A local, encrypted long-term memory of links, your own messages, accepted suggestions and facts from pages
+A local, encrypted (AES-256) long-term memory of links, your own messages, accepted suggestions and facts from pages
 you read. Each request sends only the few matching entries. Private windows and sign-in pages are skipped.
 
 ### Claude connector
 Optional MCP server: your Claude app can list unanswered messages, read tone profiles and memory, and send
-replies you approve.
+replies you approve. It is off until you turn it on: while it is on, other programs on your Mac could use the same
+connection to read your chats.
 
 ## Build from source
 
@@ -218,6 +284,9 @@ have to grant Accessibility again each time. Create a self-signed certificate on
 | Accessibility | Read the text field you are typing in and insert completions |
 | Full Disk Access | Read the local WhatsApp, iMessage and Apple Mail databases (read only) |
 | Calendar, Reminders, Contacts | Ground suggestions in your schedule and address book, add appointments you confirm |
+| Notifications | Tell you about a new appointment found in a chat or mail |
+| Microphone | Optional: dictation and meeting notes |
+| System Audio Recording | Optional: the other people in a call, only while you take notes |
 | Automation (Chrome, Safari) | Optional: titles and addresses of open tabs |
 
 Every source can be switched off in Settings. If a permission seems stuck after a rebuild:
@@ -233,7 +302,7 @@ tccutil reset Accessibility local.attachbar.AttachBar
 2. **Outlook / Microsoft 365 (optional).** Register an app in Microsoft Entra (public client, redirect URI
    `http://localhost`, delegated permissions `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `offline_access`) and paste its
    client ID in Settings under *Mail (Microsoft 365)*. Apple Mail needs no setup.
-3. **Claude connector (optional).** Turn on *Claude connector* in Settings and restart AttachBar.
+3. **Claude connector (optional).** Turn on *Claude connector* in Settings.
 
 Try everything without your own data:
 
@@ -246,7 +315,7 @@ Demo mode shows invented conversations and never sends anything.
 ## Privacy
 
 - Text you type stays in memory only while a suggestion is computed. No keystroke logging.
-- With Apple Intelligence, the text is processed on your Mac.
+- With Apple Intelligence, the text is processed on your Mac. Translations use Apple's built-in translator, also on your Mac.
 - With Gemini, Vertex AI or Claude, this is sent to the provider you chose, and only there: the sentences before the
   cursor, the visible text of the current window, the open chat or mail, and a few matching context lines (events,
   contacts, memory entries, snippets from related chats and mails).
@@ -254,7 +323,14 @@ Demo mode shows invented conversations and never sends anything.
   conversation in question goes to the same provider. Both can be switched off in Settings.
 - Short-term memory lives in RAM, expires after 20 minutes and is cleared when the Mac locks.
 - Long-term memory is stored only on this Mac, encrypted with AES-256, and forgotten after the period
-  you choose.
+  you choose. To-dos, meeting briefs and detected appointments are encrypted the same way.
+- Speech becomes text on your Mac. Audio is never saved and never sent. Only the recognized text goes to the provider you
+  chose: a dictation for cleanup, and during meeting notes the transcript with your points and matching snippets.
+- Meeting notes and transcripts are encrypted like the memory. Transcripts are deleted after 90 days unless you change it.
+- API keys, the Outlook sign-in and the encryption key are in one entry in your macOS Keychain.
+- To read WhatsApp, Messages and Apple Mail, AttachBar makes a temporary copy of their databases that only your user
+  account can open. The copies are deleted when AttachBar quits, and leftovers at the next start.
+- The app runs with Apple's Hardened Runtime, so other programs cannot load code into it to use its permissions.
 - Messages to other people are only sent when you press Send (with five seconds to undo). The optional WhatsApp
   assistant sends messages by itself, but only to your own chat, and only after you connected it.
 
@@ -273,14 +349,19 @@ Completions and replies are measured against evaluation sets, not by feel. The s
 and companies.
 
 ```bash
+DIAGNOSTICS=1 scripts/build-app.sh      # releases refuse these options
 build/AttachBar.app/Contents/MacOS/AttachBar --eval "$PWD/Tests/eval/completions.json"
 build/AttachBar.app/Contents/MacOS/AttachBar --reply-eval "$PWD/Tests/eval/replies.json"
 build/AttachBar.app/Contents/MacOS/AttachBar --reply-eval "$PWD/Tests/eval/replies_chat.json"
+build/AttachBar.app/Contents/MacOS/AttachBar --voice-eval "$PWD/Tests/eval/dictation.json"
 ```
 
-They call the configured language model and cost a little API credit. `Tests/eval/LOG.md` records what
+They call the configured language model and cost a little API credit. Add `--apple` to use Apple Intelligence. `Tests/eval/LOG.md` records what
 changed and how the scores moved. Change the prompt or the filters, run the dev set, then confirm on the
 holdout set (`*_holdout.json`) before you keep a change.
+
+A bare binary (`swift run`) and diagnostic builds with their own bundle ID never touch the Keychain or the data of the
+installed app: secrets stay in memory, files go to a separate folder. `--idle-check` measures what hidden cards cost.
 
 ## Releasing
 

@@ -1,0 +1,242 @@
+{
+ "now": "2026-01-05T09:00:00Z",
+ "myName": "Alex Winter",
+ "cases": [
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Tom Weber",
+   "subject": "Umzug",
+   "messages": [
+    {
+     "from": "Tom Weber",
+     "text": "Hi Alex,\n\nkannst du beim Umzug am 14. helfen?\n\nLiebe Grüße\nTom",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "ja klar, komme aber erst gegen 11, bring handschuhe mit",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "11"
+     ],
+     [
+      "Handschuhe"
+     ]
+    ]
+   },
+   "own": [
+    "Hi Tom,\n\ndanke dir, passt so.\n\nLiebe Grüße\nAlex",
+    "Hi Tom,\n\nschick ich dir morgen.\n\nLiebe Grüße\nAlex"
+   ]
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Petra Kessler",
+   "subject": "Vertrag",
+   "messages": [
+    {
+     "from": "Petra Kessler",
+     "text": "Sehr geehrter Alex Winter,\n\nanbei der Vertrag mit der Bitte um Prüfung.\n\nMit freundlichen Grüßen\nPetra Kessler",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "punkt 3 stimmt nicht, kündigungsfrist war 3 monate ausgemacht, bitte ändern",
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "Punkt 3"
+     ],
+     [
+      "Kündigungsfrist"
+     ],
+     [
+      "Monate"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "Logo",
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hallo Alex,\n\nwelche der drei Varianten gefällt dir am besten?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "variante 2, aber farbe etwas dunkler",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "Variante 2",
+      "zweite"
+     ],
+     [
+      "dunkler"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Sam Porter",
+   "subject": "Invoice",
+   "messages": [
+    {
+     "from": "Sam Porter",
+     "text": "Hi Alex,\n\njust checking whether you received our invoice from last week.\n\nBest,\nSam",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "got it, will pay on friday, sorry for the delay",
+   "expect": {
+    "language": "en",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "Friday"
+     ],
+     [
+      "sorry",
+      "apolog"
+     ],
+     [
+      "pay"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Mia Berg",
+   "subject": "Buch",
+   "messages": [
+    {
+     "from": "Mia Berg",
+     "text": "Hi Alex,\n\nhast du mein Buch noch?\n\nLG Mia",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "ja liegt bei mir, frag wann sie es abholen will",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "wann"
+     ],
+     [
+      "abholen"
+     ]
+    ],
+    "none": [
+     "frag"
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Dr. Jonas Reuter",
+   "subject": "Seminar Ethik",
+   "messages": [
+    {
+     "from": "Dr. Jonas Reuter",
+     "text": "Guten Tag Alex Winter,\n\nmöchten Sie im Seminar ein Referat übernehmen?\n\nFreundliche Grüße\nJonas Reuter",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "gerne, am liebsten thema datenschutz, brauche infos zur länge",
+   "expect": {
+    "address": "sie",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "Datenschutz"
+     ],
+     [
+      "Länge",
+      "lang"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Tom Weber",
+   "subject": "Hallo",
+   "messages": [
+    {
+     "from": "Tom Weber",
+     "text": "Hi Alex,\n\nsollen wir den Termin am Mittwoch absagen?\n\nLiebe Grüße\nTom",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "nein bitte nicht absagen",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "nicht"
+     ],
+     [
+      "absagen"
+     ]
+    ]
+   },
+   "own": [
+    "Hi Tom,\n\ndanke dir, passt so.\n\nLiebe Grüße\nAlex",
+    "Hi Tom,\n\nschick ich dir morgen.\n\nLiebe Grüße\nAlex"
+   ]
+  },
+  {
+   "cat": "notes",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "Feedback",
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hallo Alex,\n\nwie fandest du meinen Text?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "notes": "richtig gut, nur einleitung kürzen",
+   "expect": {
+    "address": "du",
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "Einleitung"
+     ],
+     [
+      "kürz"
+     ]
+    ]
+   }
+  }
+ ]
+}

@@ -54,7 +54,10 @@ final class AppSettings: ObservableObject {
     @Published var assistantUseReminders: Bool { didSet { defaults.set(assistantUseReminders, forKey: "assistantUseReminders") } }
     /// Kurzzeitgedächtnis: zuletzt gesehene Fenster und eigene gesendete Nachrichten (20 Min., nur im Speicher).
     @Published var assistantUseHistory: Bool { didSet { defaults.set(assistantUseHistory, forKey: "assistantUseHistory") } }
-    /// Antwort-Vorschläge bei leerem Chatfeld.
+    /// WhatsApp, Nachrichten und andere Chats: standardmäßig aus, Mails sind der Hauptzweck. Aus heißt: Die Chats werden gar
+    /// nicht gelesen (die eigene WhatsApp-Assistentin ist davon unabhängig).
+    @Published var chatsEnabled: Bool { didSet { defaults.set(chatsEnabled, forKey: "chatsEnabled") } }
+    /// Antwort-Vorschläge für Mails (und für Chats, wenn `chatsEnabled`).
     @Published var assistantReplies: Bool { didSet { defaults.set(assistantReplies, forKey: "assistantReplies") } }
     /// Beim Tippen einer echten Frage in einen Chat erst auf dem Mac nachsehen, ob die Antwort schon da ist.
     @Published var questionCheck: Bool { didSet { defaults.set(questionCheck, forKey: "questionCheck") } }
@@ -65,6 +68,30 @@ final class AppSettings: ObservableObject {
     /// ⌥T übersetzt den markierten Text; Zielsprache "auto" oder ein Sprachcode.
     @Published var translateEnabled: Bool { didSet { defaults.set(translateEnabled, forKey: "translateEnabled") } }
     @Published var translateTarget: String { didSet { defaults.set(translateTarget, forKey: "translateTarget") } }
+    // MARK: Sprache
+    /// Taste halten und sprechen, in jeder App.
+    @Published var dictationEnabled: Bool { didSet { defaults.set(dictationEnabled, forKey: "dictationEnabled") } }
+    @Published var dictationKey: DictationKey { didSet { defaults.set(dictationKey.rawValue, forKey: "dictationKey") } }
+    /// Das gewählte Sprachmodell glättet den Text (sonst nur Füllwörter entfernen, alles auf dem Mac).
+    @Published var dictationPolish: Bool { didSet { defaults.set(dictationPolish, forKey: "dictationPolish") } }
+    /// Eigene Schreibweisen und Kürzel, eine Zeile je Eintrag (siehe `Dictation.Words`).
+    @Published var dictationWords: String { didSet { defaults.set(dictationWords, forKey: "dictationWords") } }
+    /// Bis zu zwei Sprachen, die gleichzeitig erkannt werden.
+    @Published var speechLanguages: [String] { didSet { defaults.set(speechLanguages, forKey: "speechLanguages") } }
+    /// Läuft ein Call, fragen, ob mitgeschrieben werden soll.
+    /// Meetings und Message Center verschwinden, sobald man in eine andere App wechselt.
+    @Published var windowsStepAside: Bool { didSet { defaults.set(windowsStepAside, forKey: "windowsStepAside") } }
+    @Published var offerNotes: Bool { didSet { defaults.set(offerNotes, forKey: "offerNotes") } }
+    @Published var liveHints: Bool { didSet { defaults.set(liveHints, forKey: "liveHints") } }
+    /// Mitschriften nach so vielen Tagen löschen (0: behalten). Zusammenfassungen bleiben.
+    @Published var transcriptDays: Int { didSet { defaults.set(transcriptDays, forKey: "transcriptDays") } }
+
+    /// Systemsprache und Englisch (oder Deutsch, wenn das System englisch ist und Deutsch an zweiter Stelle steht).
+    static var defaultSpeechLanguages: [String] {
+        var out: [String] = []
+        for l in Locale.preferredLanguages.map({ String($0.prefix(2)) }) + ["en"] where !out.contains(l) { out.append(l) }
+        return Array(out.prefix(2))
+    }
     @Published var rewriteEnabled: Bool { didSet { defaults.set(rewriteEnabled, forKey: "rewriteEnabled") } }
     /// Titel und Adressen aller offenen Browser-Tabs (AppleScript, fragt einmal nach Erlaubnis).
     @Published var assistantUseTabs: Bool { didSet { defaults.set(assistantUseTabs, forKey: "assistantUseTabs") } }
@@ -118,7 +145,13 @@ final class AppSettings: ObservableObject {
     }
 
     nonisolated static let supportDir: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("AttachBar", isDirectory: true)
+        .appendingPathComponent(StorageScope.current.folder, isDirectory: true)
+
+    /// Ordner anlegen, nur für diesen Benutzer.
+    nonisolated static func prepareSupportDir() throws {
+        try FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: supportDir.path)
+    }
     let rulesURL = AppSettings.supportDir.appendingPathComponent("rules.json")
     private var rulesModDate: Date?
 
@@ -138,8 +171,8 @@ final class AppSettings: ObservableObject {
             "assistantEnabled": true, "assistantUseFiles": true, "assistantUseCalendar": true,
             "assistantUseMail": true, "assistantUseContacts": true, "assistantUseScreen": true,
             "assistantUseReminders": true, "assistantUseHistory": true,
-            "assistantReplies": true, "questionCheck": true, "appointmentDetect": true, "prepareReplies": true, "translateEnabled": true, "translateTarget": "auto", "rewriteEnabled": true, "assistantSmart": true, "assistantUseTabs": true,
-            "assistantUseMemory": true, "assistantInlineGhost": true, "claudeConnector": true, "memoryRetentionDays": 90, "memoryFacts": true,
+            "chatsEnabled": false, "assistantReplies": true, "questionCheck": true, "appointmentDetect": true, "prepareReplies": true, "translateEnabled": true, "translateTarget": "auto", "rewriteEnabled": true, "assistantSmart": true, "assistantUseTabs": true,
+            "assistantUseMemory": true, "assistantInlineGhost": true, "claudeConnector": ClaudeDesktopConfig.isConnected, "memoryRetentionDays": 90, "memoryFacts": true,
         ])
         assistantEnabled = defaults.bool(forKey: "assistantEnabled")
         // Neu installiert: Apple Intelligence, wenn es da ist (kostenlos, ohne Schlüssel), sonst Gemini
@@ -154,6 +187,7 @@ final class AppSettings: ObservableObject {
         assistantUseScreen = defaults.bool(forKey: "assistantUseScreen")
         assistantUseReminders = defaults.bool(forKey: "assistantUseReminders")
         assistantUseHistory = defaults.bool(forKey: "assistantUseHistory")
+        chatsEnabled = defaults.bool(forKey: "chatsEnabled")
         assistantReplies = defaults.bool(forKey: "assistantReplies")
         questionCheck = defaults.bool(forKey: "questionCheck")
         appointmentDetect = defaults.bool(forKey: "appointmentDetect")
@@ -161,6 +195,15 @@ final class AppSettings: ObservableObject {
         translateEnabled = defaults.bool(forKey: "translateEnabled")
         translateTarget = defaults.string(forKey: "translateTarget") ?? "auto"
         rewriteEnabled = defaults.bool(forKey: "rewriteEnabled")
+        dictationEnabled = defaults.object(forKey: "dictationEnabled") as? Bool ?? true
+        dictationKey = defaults.string(forKey: "dictationKey").flatMap(DictationKey.init(rawValue:)) ?? .rightCommand
+        dictationPolish = defaults.object(forKey: "dictationPolish") as? Bool ?? true
+        dictationWords = defaults.string(forKey: "dictationWords") ?? ""
+        speechLanguages = defaults.stringArray(forKey: "speechLanguages") ?? AppSettings.defaultSpeechLanguages
+        windowsStepAside = defaults.object(forKey: "windowsStepAside") as? Bool ?? true
+        offerNotes = defaults.object(forKey: "offerNotes") as? Bool ?? true
+        liveHints = defaults.object(forKey: "liveHints") as? Bool ?? true
+        transcriptDays = defaults.object(forKey: "transcriptDays") as? Int ?? 90
         assistantSmart = defaults.bool(forKey: "assistantSmart")
         assistantUseTabs = defaults.bool(forKey: "assistantUseTabs")
         assistantUseMemory = defaults.bool(forKey: "assistantUseMemory")

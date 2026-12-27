@@ -41,6 +41,16 @@ public enum ReplyPrompt {
         return .unknown(lines.suffix(3).joined(separator: " / "))
     }
 
+    /// Geht die letzte Nachricht auf dem Bildschirm an jemand anderen? (Chats, die AttachBar nicht aus der Datenbank kennt.)
+    public static func isForOther(_ last: String, screen: String, myNames: [String]) -> Bool {
+        // "message, @Mia hast du …, 11:08, Received from Tom": nur der Text, nicht der Absender
+        var text = last
+        if let r = text.range(of: #", (received from|empfangen von) .*$"#, options: [.regularExpression, .caseInsensitive]) { text.removeSubrange(r.lowerBound...) }
+        if let r = text.range(of: #"^(message|nachricht|received message|empfangene nachricht)[,:]\s*"#, options: [.regularExpression, .caseInsensitive]) { text.removeSubrange(r) }
+        let members = Addressing.senders(onScreen: screen)
+        return Addressing.target(text, myNames: myNames, members: members.count > 1 ? Array(members) : []) == .other
+    }
+
     public static let system = """
     Du schlägst einer Person eine Antwort auf die letzte Chatnachricht vor, die sie bekommen hat. Sie sieht den \
     Vorschlag grau im leeren Eingabefeld und übernimmt ihn mit einer Taste. Schreibe genau den Text, den sie abschicken \
@@ -50,6 +60,8 @@ public enum ReplyPrompt {
     Vorschlag, Neuigkeit). Zeilen mit "Ich:" oder "Your message" sind von der Person selbst. Ist die letzte Nachricht \
     von ihr selbst, ein reines "ok", \
     "danke", ein Sticker oder schon beantwortet: gib "" zurück.
+    In Gruppen: Geht die letzte Nachricht an jemand anderen ("@Name", direkt mit Namen angesprochen, Antwort in einem \
+    Gespräch zwischen anderen), gib "" zurück.
     2. Kurz wie im echten Chat: meist 3 bis 15 Wörter, höchstens 2 Sätze. Sprache, Du/Sie, Groß-/Kleinschreibung, \
     Emojis und Ton übernimmst du aus den eigenen Nachrichten der Person im Verlauf. Schreibt sie klein und ohne \
     Punkt, dann du auch.
@@ -70,7 +82,8 @@ public enum ReplyPrompt {
     """
 
     public static func user(app: String, window: String, screen: String, last: String, agenda: String,
-                            recent: String, memory: String = "", context: [AssistantSnippet], now: Date = Date()) -> String {
+                            recent: String, memory: String = "", context: [AssistantSnippet], now: Date = Date(), small: Bool = false) -> String {
+        if small { return SmallPrompt.chatField(screen: screen, last: last, agenda: agenda, memory: memory) }
         let df = DateFormatter()
         df.locale = Locale(identifier: "de_DE")
         df.dateFormat = "EEE d. MMM yyyy HH:mm"
@@ -254,7 +267,12 @@ public enum MailPrompt {
     }
 
     public static func user(app: String, window: String, before: String, original: String, availability: String,
-                            agenda: String, recent: String, memory: String = "", name: String = "", now: Date = Date()) -> String {
+                            agenda: String, recent: String, memory: String = "", name: String = "", now: Date = Date(),
+                            small: Bool = false, options: Bool = false, ownMails: [String] = []) -> String {
+        if small {
+            return SmallPrompt.mailField(before: before, original: original, availability: availability, agenda: agenda, memory: memory,
+                                         name: name, single: !options)
+        }
         let df = DateFormatter()
         df.locale = Locale(identifier: "de_DE")
         df.dateFormat = "EEE d. MMM yyyy HH:mm"
@@ -272,6 +290,10 @@ public enum MailPrompt {
         if !memory.isEmpty {
             lines.append("Gedächtnis (frühere Tage; nur nutzen, wenn es zur Mail passt):")
             lines.append("<<<\(String(memory.prefix(1500)))>>>")
+        }
+        if !ownMails.isEmpty {
+            lines.append("Echte eigene Mails der Person (Stil übernehmen: Satzbau, Wortwahl, Länge, Gruß; keine Inhalte daraus):")
+            for m in ownMails { lines.append("<<<\(m)>>>") }
         }
         lines.append("Bisher geschrieben (der Cursor steht am Ende):\n<<<\(before)>>>")
         return lines.joined(separator: "\n")

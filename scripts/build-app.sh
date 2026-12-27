@@ -8,6 +8,7 @@
 #   SIGN_IDENTITY="<name>"   sign with this certificate ("-" = ad-hoc)
 #   UNIVERSAL=1              build for Apple silicon and Intel (needs Xcode)
 #   VERSION=1.2.3            write this version into Info.plist
+#   DIAGNOSTICS=1            include the diagnostic flags (--eval, --…-debug); never for releases
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/sdk.sh
@@ -28,8 +29,10 @@ fi
 
 ARCHS=()
 if [ "${UNIVERSAL:-}" = "1" ]; then ARCHS=(--arch arm64 --arch x86_64); fi
-swift build -c release ${ARCHS[@]+"${ARCHS[@]}"}
-BIN="$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/AttachBar"
+FLAGS=()
+if [ "${DIAGNOSTICS:-}" = "1" ]; then FLAGS=(-Xswiftc -DDIAGNOSTICS); fi
+swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} ${FLAGS[@]+"${FLAGS[@]}"}
+BIN="$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} ${FLAGS[@]+"${FLAGS[@]}"} --show-bin-path)/AttachBar"
 
 APP=build/AttachBar.app
 rm -rf "$APP"
@@ -47,7 +50,9 @@ if [ "$IDENTITY" = "-" ]; then
   echo "Note: ad-hoc signed. After every rebuild, Accessibility has to be granted again."
   echo "      With SIGN_IDENTITY=\"<certificate>\" the permission survives rebuilds."
 fi
-codesign --force --sign "$IDENTITY" --identifier local.attachbar.AttachBar "$APP"
+# Hardened Runtime: no code injection into AttachBar (it holds Accessibility and Full Disk Access)
+codesign --force --options runtime --entitlements Resources/AttachBar.entitlements \
+  --sign "$IDENTITY" --identifier local.attachbar.AttachBar "$APP"
 codesign --verify --verbose=1 "$APP"
 
 if [ "${1:-}" = "--install" ]; then

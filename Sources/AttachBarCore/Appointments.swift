@@ -46,7 +46,7 @@ public enum AppointmentDetect {
                              "sounds good", "works for me", "that works", "perfect", "great", "see you", "confirmed",
                              "deal", "sure", "fine", "looking forward"]
     static let timePattern = try! NSRegularExpression(
-        pattern: #"\b([01]?\d|2[0-3])([:.][0-5]\d)?\s?(uhr|h\b|am\b|pm\b)|\b([01]?\d|2[0-3])[:.][0-5]\d\b"#,
+        pattern: #"\b([01]?\d|2[0-3])([:.][0-5]\d)?\s?(uhr|h\b|am\b|pm\b)|\b([01]?\d|2[0-3])[:.][0-5]\d\b|\b(um|gegen|ab)\s([01]?\d|2[0-3])\b(?![.,%])|\b([01]?\d|2[0-3])\s(15|30|45)\b"#,
         options: [.caseInsensitive])
     static let dayWords = ["heute", "morgen", "übermorgen", "montag", "dienstag", "mittwoch", "donnerstag", "freitag",
                            "samstag", "sonntag", "nächste woche", "today", "tomorrow", "monday", "tuesday", "wednesday",
@@ -197,15 +197,17 @@ public enum AppointmentPrompt {
             let title = Humanize.noDashes((a["title"] as? String ?? "").trimmingCharacters(in: .whitespaces))
             let date = (a["date"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             let startS = (a["start"] as? String ?? "").replacingOccurrences(of: ".", with: ":")
-            guard !title.isEmpty, let start = df.date(from: date + " " + startS), start > now.addingTimeInterval(-3600),
-                  start < now.addingTimeInterval(180 * 86400) else { return nil }
+            guard !title.isEmpty, let start = df.date(from: date + " " + startS) else { return nil }
             var end = start.addingTimeInterval(3600)
             let endS = (a["end"] as? String ?? "").replacingOccurrences(of: ".", with: ":")
             if !endS.isEmpty, let e = df.date(from: date + " " + endS), e > start, e < start.addingTimeInterval(12 * 3600) { end = e }
-            return AppointmentSuggestion(conversationID: c.id, channel: c.channel, who: c.name, title: title,
+            let found = AppointmentSuggestion(conversationID: c.id, channel: c.channel, who: c.name, title: title,
                                          start: start, end: end,
                                          location: (a["location"] as? String ?? "").trimmingCharacters(in: .whitespaces),
                                          quote: String((a["quote"] as? String ?? "").prefix(140)))
+            // Erst prüfen, dann die Zukunft: Die Prüfung berichtigt einen falsch gerechneten Tag
+            guard let ok = AppointmentEvidence.checked(found, in: c), ok.start > now.addingTimeInterval(-3600), ok.start < now.addingTimeInterval(180 * 86400) else { return nil }
+            return ok
         }
     }
 }

@@ -41,8 +41,9 @@ import Testing
     }
 }
 
-@Suite struct FinderTests {
+@Suite final class FinderTests {
     let dir: URL
+    deinit { try? FileManager.default.removeItem(at: dir) }
     init() throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("attachbar-\(UUID())")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

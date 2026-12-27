@@ -16,6 +16,36 @@ if CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("chrome-exte
     exit(0)
 }
 
+// Diagnosen lesen echte Chats, Mails und Kalender mit den Rechten von AttachBar. In veröffentlichten Fassungen gibt es
+// sie deshalb nicht, sonst könnte jedes Programm auf dem Mac darüber an diese Daten kommen.
+// Zum Entwickeln: DIAGNOSTICS=1 scripts/build-app.sh
+#if !DIAGNOSTICS
+let publicFlags: Set<String> = ["--demo", "--open-inbox"]
+if let flag = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("--") && !publicFlags.contains($0) }) {
+    print("Unknown option \(flag). Diagnostics need a build with DIAGNOSTICS=1.")
+    exit(2)
+}
+#endif
+
+#if DIAGNOSTICS
+if CommandLine.arguments.contains(where: { $0.hasPrefix("--voice-") }) { MainActor.assumeIsolated { VoiceBench.run() } }
+if CommandLine.arguments.contains("--idle-check") { MainActor.assumeIsolated { IdleCheck.run() } }
+#endif
+
+// Diagnose: Zustand von Schlüsselbund und verschlüsselten Dateien, nur Namen und Anzahlen, ohne Dialog.
+if CommandLine.arguments.contains("--storage-check") {
+    print("folder: \(AppSettings.supportDir.lastPathComponent)")
+    print("keychain: \(Keychain.isLocked ? "locked" : "open"), in keychain: \(Keychain.isInKeychain)")
+    print("google key: \(Keychain.get("google-api-key") != nil), memory key: \(Keychain.get("memory-key") != nil)")
+    switch SealedStore.load([TodoItem].self, "todos") {
+    case .locked: print("todos: locked")
+    case .none: print("todos: none")
+    case .value(let l): print("todos: \(l.count)")
+    }
+    print("memory: \(MainActor.assumeIsolated { MemoryController.stats() })")
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--wa-pin-probe") {
     Task { @MainActor in
         await MessageSender.pinProbe(number: UserDefaults.standard.string(forKey: "meetingChatNumber") ?? "")
@@ -183,6 +213,11 @@ if let i = CommandLine.arguments.firstIndex(of: "--eval"), i + 1 < CommandLine.a
     CompletionEvalRunner.run(CommandLine.arguments[i + 1])
 }
 // Diagnose: AttachBar --reply-eval <replies.json> prüft den Ton der Antwortvorschläge (nichts wird gesendet).
+#if DIAGNOSTICS
+if let i = CommandLine.arguments.firstIndex(of: "--apple-bench") {
+    AppleBench.run(only: i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : nil)
+}
+#endif
 if let i = CommandLine.arguments.firstIndex(of: "--reply-eval"), i + 1 < CommandLine.arguments.count {
     ReplyEvalRunner.run(CommandLine.arguments[i + 1])
 }
@@ -283,7 +318,7 @@ if CommandLine.arguments.contains("--inbox-debug") {
         let open = all.filter { Inbox.needsReply($0, myNames: me) }.sorted { Inbox.priority($0) > Inbox.priority($1) }
         print("Unterhaltungen (14 Tage): \(all.count), offen: \(open.count)")
         for c in open.prefix(25) {
-            let tone = ToneProfile.build(from: c.ownHistory)
+            let tone = ToneProfile.build(for: c)
             print("  \(c.channel.label) · \(c.name.prefix(28)) · \(c.isGroup ? "Gruppe · " : "")\(c.unanswered.count) offen · "
                   + "\(c.waitingSince.map { Inbox.waitingLabel($0) } ?? "-") · Ton: \(tone.summary)")
         }
@@ -418,7 +453,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--suggest-debug") {
         }
         let assistant = AssistantController()
         guard let llm = assistant.makeSmartLLM() ?? assistant.makeLLM() else { print("kein Modell"); return }
-        let user = InboxPrompt.user(c, tone: ToneProfile.build(from: c.ownHistory), myName: NSFullUserName(), agenda: "", availability: "", memory: "")
+        let user = InboxPrompt.user(c, tone: ToneProfile.build(for: c), myName: NSFullUserName(), agenda: "", availability: "", memory: "")
         print("Antwortsprache:", InboxPrompt.replyLanguage(c) ?? "-")
         let sem = DispatchSemaphore(value: 0)
         Task.detached {

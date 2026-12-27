@@ -27,6 +27,10 @@ final class Translator {
     private var task: Task<Void, Never>?
     private var monitors: [Any] = []
     private var selection: Selection?
+    /// In der Karte gewählt, gilt nur für diese Markierung. Leer heißt: automatisch.
+    private var pickedFrom: String?
+    private var pickedTo: String?
+    private var menu: NSMenu?
 
     private lazy var panel: NSPanel = {
         let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -38,7 +42,8 @@ final class Translator {
         p.hidesOnDeactivate = false
         p.becomesKeyOnlyIfNeeded = true
         p.isReleasedWhenClosed = false
-        p.contentView = NSHostingView(rootView: TranslateView(model: model, onCopy: { [weak self] s in self?.copy(s) }))
+        p.contentView = NSHostingView(rootView: TranslateView(model: model, onCopy: { [weak self] s in self?.copy(s) },
+                                                              onLanguage: { [weak self] target in self?.chooseLanguage(target: target) }))
         return p
     }()
 
@@ -66,8 +71,7 @@ final class Translator {
     /// Vorschau ohne echte Markierung (Diagnose).
     func preview(text: String, context: String, rect: CGRect, canned: TranslationResult? = nil) {
         if let canned {
-            let (native, _) = TranslatePrompt.languages(setting: AppSettings.shared.translateTarget, preferred: Locale.preferredLanguages)
-            cache["\(native)|\(text)|\(context.prefix(300))"] = canned
+            cache["\(languages.native)|\(text)|\(context.prefix(300))"] = canned
         }
         show(Selection(text: text, context: context, rect: rect, editable: true, app: "Preview"))
     }
@@ -75,39 +79,60 @@ final class Translator {
     private func show(_ sel: Selection) {
         selection = sel
         placement.anchor = sel.rect ?? CGRect(origin: NSEvent.mouseLocation, size: .zero)
-        let (native, fallback) = TranslatePrompt.languages(setting: AppSettings.shared.translateTarget,
-                                                           preferred: Locale.preferredLanguages)
+        pickedFrom = nil
+        pickedTo = nil
         model.reset(text: sel.text, editable: sel.editable)
         layout()
         panel.orderFrontRegardless()
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { model.appeared = true }
         keys.start()
         watch()
+        run(sel)
+    }
 
-        let key = "\(native)|\(sel.text)|\(sel.context.prefix(300))"
+    private var languages: (native: String, fallback: String, likely: [String]) {
+        let (n, f) = TranslatePrompt.languages(setting: AppSettings.shared.translateTarget, preferred: Locale.preferredLanguages)
+        return (n, f, TranslatePrompt.likely(native: n, fallback: f, preferred: Locale.preferredLanguages))
+    }
+
+    private func run(_ sel: Selection) {
+        let (native, fallback, likely) = languages
+        let chosen = pickedFrom != nil || pickedTo != nil
+        let from = pickedFrom ?? TranslatePrompt.source(of: sel.text, context: sel.context, likely: likely, isWord: Self.isWord)
+        var to = pickedTo ?? (from == native ? fallback : native)
+        // Von Deutsch nach Deutsch ergibt keinen Sinn: dann in die andere eigene Sprache
+        if to == from { to = from == native ? fallback : native }
+        model.from = from ?? ""
+        model.to = to
+
+        let key = "\(chosen ? "\(from ?? "")>\(to)" : native)|\(sel.text)|\(sel.context.prefix(300))"
+        task?.cancel()
         if let hit = cache[key] { model.set(hit); layout(); return }
         // Stärkeres Modell: trifft die Bedeutung im Kontext deutlich besser und ist kaum langsamer
-        guard let llm = assistant.makeSmartLLM() ?? assistant.makeLLM() else {
-            // Ohne Modell: Definition aus dem macOS-Lexikon, wenn es eine gibt
-            let def = Self.dictionaryDefinition(sel.text)
-            model.fail(def.map { "No language model set up (Settings). Dictionary: \($0)" }
-                       ?? "Set up a language model in Settings → Writing assistant to translate.")
-            layout()
-            return
-        }
-        let short = TranslatePrompt.isShort(sel.text)
-        task?.cancel()
+        let llm = assistant.makeSmartLLM() ?? assistant.makeLLM()
         task = Task {
             let started = Date()
+            func translate(_ from: String?, _ to: String) async throws -> TranslationResult? {
+                guard let llm else { return await SystemTranslator.shared.translate(sel.text, context: sel.context, from: from, to: to) }
+                return try await llm.translate(sel.text, context: sel.context, app: sel.app, from: from, to: to,
+                                               native: native, fallback: fallback, chosen: chosen)
+            }
             do {
-                let raw = try await llm.complete(system: TranslatePrompt.system(native: native, fallback: fallback),
-                                                 user: TranslatePrompt.user(text: sel.text, context: short ? sel.context : "", app: sel.app),
-                                                 schema: TranslatePrompt.schema,
-                                                 maxTokens: short ? 400 : min(6000, sel.text.count * 2 + 300))
+                var found = try await translate(from, to)
+                // Dasselbe Wort als Übersetzung ("Termin" → "Termin"): die Sprache war falsch geraten, andere Richtung nehmen
+                if !chosen, TranslatePrompt.isShort(sel.text), let r = found, r.translation.lowercased() == sel.text.lowercased(),
+                   let other = likely.first(where: { $0 != from && Self.isWord(sel.text, $0) }) {
+                    let back = other == native ? fallback : native
+                    if back != other, let t = try await translate(other, back), t.translation.lowercased() != sel.text.lowercased() { found = t }
+                }
                 guard !Task.isCancelled else { return }
-                guard let t = TranslatePrompt.parse(raw, selection: sel.text) else { model.fail("No translation received."); layout(); return }
-                cache[key] = t
+                guard let t = found else {
+                    model.fail(llm == nil ? Self.withoutModel(sel.text) : "No translation received.")
+                    layout()
+                    return
+                }
                 if cache.count > 200 { cache.removeAll() }
+                cache[key] = t
                 model.ms = Int(Date().timeIntervalSince(started) * 1000)
                 withAnimation(.easeOut(duration: 0.2)) { model.set(t) }
                 layout()
@@ -117,6 +142,63 @@ final class Translator {
                 layout()
             }
         }
+    }
+
+    /// Ohne Modell: Definition aus dem macOS-Lexikon, wenn es eine gibt.
+    private static func withoutModel(_ text: String) -> String {
+        dictionaryDefinition(text).map { "No language model set up (Settings). Dictionary: \($0)" }
+            ?? "Set up a language model in Settings → Writing assistant to translate."
+    }
+
+    /// Steht das Wort im Wörterbuch dieser Sprache? Auch großgeschrieben, weil "termin" sonst kein deutsches Wort wäre.
+    static func isWord(_ word: String, _ language: String) -> Bool {
+        ([word, word.lowercased()] + (language == "de" ? [word.capitalized] : [])).contains { isSpelled($0, language) }
+    }
+
+    /// Genau so geschrieben richtig?
+    static func isSpelled(_ word: String, _ language: String) -> Bool {
+        let checker = NSSpellChecker.shared
+        guard let l = checker.availableLanguages.first(where: { $0 == language }) ?? checker.availableLanguages.first(where: { $0.hasPrefix(language + "_") })
+        else { return false }
+        return checker.checkSpelling(of: word, startingAt: 0, language: l, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+    }
+
+    // MARK: Sprache wählen
+
+    /// Menü an der Sprachanzeige oben rechts: Ausgangs- oder Zielsprache nur für diese Markierung.
+    private func chooseLanguage(target: Bool) {
+        guard selection != nil else { return }
+        let m = NSMenu()
+        m.autoenablesItems = false
+        func add(_ title: String, _ code: String?, on: Bool) {
+            let i = LanguageItem(title: title) { [weak self] in self?.pick(code, target: target) }
+            i.state = on ? .on : .off
+            m.addItem(i)
+        }
+        let codes = TranslatePrompt.choices(first: languages.likely)
+        if !target {
+            add("Detect automatically", nil, on: pickedFrom == nil)
+            m.addItem(.separator())
+        }
+        for c in codes { add(TranslatePrompt.names[c] ?? c, c, on: target ? model.to == c : pickedFrom == c) }
+        if target, AppSettings.shared.translateTarget != model.to, !model.to.isEmpty {
+            let to = model.to
+            m.addItem(.separator())
+            m.addItem(LanguageItem(title: "Always translate into \(TranslatePrompt.names[to] ?? to)") {
+                AppSettings.shared.translateTarget = to
+            })
+        }
+        menu = m
+        m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        menu = nil
+    }
+
+    func pick(_ code: String?, target: Bool) {
+        guard let sel = selection else { return }
+        if target { pickedTo = code } else { pickedFrom = code }
+        model.restart()
+        run(sel)
+        layout()
     }
 
     private func handle(_ key: KeyInterceptor.Key) {
@@ -153,6 +235,7 @@ final class Translator {
 
     func hide() {
         task?.cancel()
+        menu?.cancelTracking()
         keys.stop()
         for m in monitors { NSEvent.removeMonitor(m) }
         monitors.removeAll()
@@ -224,6 +307,12 @@ final class Translator {
             editable = settable.boolValue && ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
                 || (role != "AXWebArea" && settable.boolValue)
         }
+        // Webseiten und Electron-Apps kennen keine Zeichenbereiche, sondern Textmarken
+        if !text.isEmpty, let e = el, context.isEmpty || rect == nil {
+            let (around, box) = webSelection(e, text: text)
+            if context.isEmpty { context = around }
+            if rect == nil { rect = box }
+        }
         if text.isEmpty {
             guard let copied = await copySelection() else { return nil }
             text = copied
@@ -232,6 +321,38 @@ final class Translator {
         guard !trimmed.isEmpty, trimmed.count <= maxLength else { return nil }
         let lead = String(text.prefix { $0.isWhitespace }), trail = String(text.reversed().prefix { $0.isWhitespace }.reversed())
         return Selection(text: trimmed, context: context, rect: rect, editable: editable, app: appName, lead: lead, trail: trail)
+    }
+
+    /// Satz um die Markierung und ihre Lage in Webinhalten (Safari, Chrome, Electron), über die Textmarken.
+    private static func webSelection(_ start: AXUIElement, text: String) -> (String, CGRect?) {
+        var el: AXUIElement? = start
+        for _ in 0..<8 {
+            guard let e = el else { break }
+            var out: CFTypeRef?
+            if AXUIElementCopyAttributeValue(e, "AXSelectedTextMarkerRange" as CFString, &out) == .success, let range = out {
+                func ask(_ name: String, _ arg: CFTypeRef) -> CFTypeRef? {
+                    var v: CFTypeRef?
+                    return AXUIElementCopyParameterizedAttributeValue(e, name as CFString, arg, &v) == .success ? v : nil
+                }
+                var box: CGRect?
+                if let v = ask("AXBoundsForTextMarkerRange", range), CFGetTypeID(v) == AXValueGetTypeID() {
+                    var r = CGRect.zero
+                    if AXValueGetValue(v as! AXValue, .cgRect, &r), r.width > 1, r.height > 4, r.height < 4000 { box = r.flippedToCocoa }
+                }
+                var around = ""
+                if CFGetTypeID(range) == AXTextMarkerRangeGetTypeID() {
+                    let first = AXTextMarkerRangeCopyStartMarker(range as! AXTextMarkerRange)
+                    for name in ["AXParagraphTextMarkerRangeForTextMarker", "AXSentenceTextMarkerRangeForTextMarker", "AXLineTextMarkerRangeForTextMarker"] {
+                        guard let r = ask(name, first), let s = ask("AXStringForTextMarkerRange", r) as? String, s.contains(text), s != text else { continue }
+                        around = TranslatePrompt.sentence(around: (s as NSString).range(of: text), in: s)
+                        break
+                    }
+                }
+                return (around, box)
+            }
+            el = e.parent
+        }
+        return ("", nil)
     }
 
     private static func bounds(_ el: AXUIElement, _ r: CFRange) -> CGRect? {
@@ -288,53 +409,91 @@ final class TranslateModel: ObservableObject {
     @Published var appeared = false
     @Published var copied: String?
     @Published var ms = 0
+    /// Richtung für die Anzeige oben rechts, schon während übersetzt wird
+    @Published var from = ""
+    @Published var to = ""
     let start = Date()
 
     func reset(text: String, editable: Bool) {
         self.text = text; self.editable = editable
-        result = nil; error = nil; copied = nil; appeared = false; ms = 0
+        copied = nil; appeared = false
+        restart()
     }
-    func set(_ t: TranslationResult) { result = t; error = nil }
+    func restart() { result = nil; error = nil; ms = 0 }
+    func set(_ t: TranslationResult) {
+        result = t; error = nil
+        if !t.source.isEmpty { from = t.source }
+        if !t.target.isEmpty { to = t.target }
+    }
     func fail(_ msg: String) { error = msg }
 }
 
 struct TranslateView: View {
     @ObservedObject var model: TranslateModel
     let onCopy: (String) -> Void
+    var onLanguage: (_ target: Bool) -> Void = { _ in }
 
     private var short: Bool { TranslatePrompt.isShort(model.text) }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { t in
-            let angle = t.date.timeIntervalSince(model.start) * (model.result == nil && model.error == nil ? 220 : 40)
-            content
-                .padding(14)
-                .frame(width: short ? 340 : 460, alignment: .leading)
-                .background(VisualEffectBackground(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Glow.gradient(angle), lineWidth: 1.5))
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Glow.gradient(angle), lineWidth: 8).blur(radius: 12).opacity(0.4))
-                .padding(14)
-                .scaleEffect(model.appeared ? 1 : 0.95, anchor: .top)
-                .opacity(model.appeared ? 1 : 0)
-        }
+        // Nur der Rand bewegt sich: der Inhalt wird nicht 30-mal je Sekunde neu gebaut
+        content
+            .padding(14)
+            .frame(width: short ? 340 : 460, alignment: .leading)
+            .background(VisualEffectBackground(cornerRadius: 16))
+            .background {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.appeared)) { t in
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Glow.gradient(angle(t.date)), lineWidth: 8).blur(radius: 12).opacity(0.4)
+                }
+            }
+            .overlay {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.appeared)) { t in
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Glow.gradient(angle(t.date)), lineWidth: 1.5)
+                }
+                .allowsHitTesting(false)
+            }
+            .padding(14)
+            .scaleEffect(model.appeared ? 1 : 0.95, anchor: .top)
+            .opacity(model.appeared ? 1 : 0)
         .fixedSize()
+    }
+
+    private func angle(_ now: Date) -> Double {
+        now.timeIntervalSince(model.start) * (model.result == nil && model.error == nil ? 220 : 40)
+    }
+
+    /// Eine Sprache oben rechts: Klick öffnet die Auswahl.
+    private func language(_ code: String, target: Bool) -> some View {
+        HStack(spacing: 2) {
+            Text(code.isEmpty ? "?" : code.prefix(2).uppercased()).font(.system(size: 10, weight: .bold, design: .rounded))
+            Image(systemName: "chevron.down").font(.system(size: 6, weight: .bold)).opacity(0.7)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .background(Capsule().fill(.primary.opacity(0.08)))
+        .contentShape(Capsule())
+        .onTapGesture { onLanguage(target) }
+        .help(target ? "Choose the language to translate into" : "Choose the language of the selected text")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(target ? "Translate into" : "Translate from") \(TranslatePrompt.names[code] ?? code)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onLanguage(target) }
     }
 
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "character.bubble")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(LinearGradient(colors: Array(Glow.colors.prefix(3)), startPoint: .topLeading, endPoint: .bottomTrailing))
+                AppLogo(size: 16)
                 Text(short ? model.text : String(model.text.prefix(60)) + (model.text.count > 60 ? "…" : ""))
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 6)
-                if let r = model.result, !r.source.isEmpty {
-                    Text("\(r.source.uppercased()) → \(r.target.uppercased())")
-                        .font(.system(size: 9, weight: .bold, design: .rounded)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Capsule().fill(.primary.opacity(0.08)))
+                if !model.to.isEmpty {
+                    HStack(spacing: 3) {
+                        language(model.from, target: false)
+                        Image(systemName: "arrow.right").font(.system(size: 7, weight: .bold)).foregroundStyle(.tertiary)
+                        language(model.to, target: true)
+                    }
                 }
             }
             if let err = model.error {
@@ -376,7 +535,7 @@ struct TranslateView: View {
             if let c = model.copied {
                 Label("Copied \(c.prefix(30))", systemImage: "checkmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.green)
             } else {
-                Text(model.editable ? "⇥ replace · ⌥1-3 alternative · esc" : "⇥ copy · click to copy · esc")
+                Text((model.editable ? "⇥ replace" : "⇥ copy · click to copy") + (r.alternatives.isEmpty ? "" : " · ⌥1-3 alternative") + " · esc")
                     .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
             }
             Spacer()
@@ -398,6 +557,18 @@ struct TranslateView: View {
             }
         }
     }
+}
+
+/// Menüeintrag mit Aktion.
+@MainActor
+final class LanguageItem: NSMenuItem {
+    private var act: () -> Void = {}
+    convenience init(title: String, act: @escaping () -> Void) {
+        self.init(title: title, action: #selector(fire), keyEquivalent: "")
+        self.act = act
+        target = self
+    }
+    @objc private func fire() { act() }
 }
 
 /// Einfacher Zeilenumbruch für Chips.

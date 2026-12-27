@@ -86,7 +86,8 @@ public enum DateMentions {
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) {
             let ns = text as NSString
             for m in detector.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                guard let d = m.date, let r = Range(m.range, in: text) else { continue }
+                // "16. und 22. Dezember" liest er als Zeitraum vom 16. Januar an: so lange Spannen meint niemand
+                guard let d = m.date, m.duration < 31 * 86400, let r = Range(m.range, in: text) else { continue }
                 // Nur echte Daten ("December 16", "12/16"); Wochentage und "morgen" regeln die Zeilen unten selbst,
                 // reine Uhrzeiten ("2–4 pm") sind kein Tag
                 let found = text[r].lowercased()

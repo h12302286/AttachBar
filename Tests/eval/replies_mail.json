@@ -1,0 +1,612 @@
+{
+ "now": "2026-12-28T10:00:00Z",
+ "myName": "Alex Winter",
+ "events": [
+  {
+   "title": "Seminar",
+   "start": "2027-01-07T16:00:00+01:00",
+   "end": "2027-01-07T18:00:00+01:00",
+   "calendar": "Uni"
+  },
+  {
+   "title": "Zahnarzt",
+   "start": "2026-12-29T09:00:00+01:00",
+   "end": "2026-12-29T11:00:00+01:00",
+   "calendar": "Privat"
+  }
+ ],
+ "cases": [
+  {
+   "cat": "slots",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hallo Alex,\n\nvielen Dank für deine Nachricht und dein Interesse an unserer Geschichte. Wir unterstützen dich gern bei deiner Arbeit.\n\nFür ein Online-Interview von maximal 30 Minuten hätten wir zwei Termine:\n\n- Donnerstag, 07.01., 16:30 Uhr\n- Freitag, 08.01., 13:00 Uhr\n\nSag einfach kurz Bescheid, was dir besser passt.\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du",
+    "mentions": [
+     [
+      "07.01",
+      "08.01",
+      "Termine"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "slots-sie",
+   "channel": "mail",
+   "name": "Petra Kessler",
+   "subject": "",
+   "own": [
+    "Hallo Frau Kessler,\n\nvielen Dank für die Unterlagen. Ich melde mich bis Mittwoch bei Ihnen.\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\nkönnten Sie mir bitte noch die Raumnummer schicken?\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\ndas passt, ich komme direkt in Ihr Büro.\n\nMit freundlichen Grüßen\nAlex Winter"
+   ],
+   "messages": [
+    {
+     "from": "Petra Kessler",
+     "text": "Hallo Herr Winter,\n\npasst Ihnen für die Besprechung Dienstag, 12.01., um 10:00 Uhr oder Mittwoch, 13.01., um 15:00 Uhr?\n\nMit freundlichen Grüßen\nPetra Kessler",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "sie",
+    "mentions": [
+     [
+      "12.01",
+      "13.01",
+      "Termine"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "slots+frage",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\npasst dir Montag, 11.01., um 14 Uhr? Und bringst du den Beamer mit?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  },
+  {
+   "cat": "offene-zeit",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nwann hättest du Zeit für ein kurzes Telefonat zum Messestand?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  },
+  {
+   "cat": "bitte",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nkannst du mir bitte die Teilnehmerliste vom Workshop schicken? Ich brauche sie für die Namensschilder.\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  },
+  {
+   "cat": "bitte-sie",
+   "channel": "mail",
+   "name": "Petra Kessler",
+   "subject": "",
+   "own": [
+    "Hallo Frau Kessler,\n\nvielen Dank für die Unterlagen. Ich melde mich bis Mittwoch bei Ihnen.\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\nkönnten Sie mir bitte noch die Raumnummer schicken?\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\ndas passt, ich komme direkt in Ihr Büro.\n\nMit freundlichen Grüßen\nAlex Winter"
+   ],
+   "messages": [
+    {
+     "from": "Petra Kessler",
+     "text": "Hallo Herr Winter,\n\nIhre Hausarbeit gefällt mir, aber im Literaturverzeichnis fehlen zwei Quellen. Bitte ergänzen Sie diese.\n\nMit freundlichen Grüßen\nPetra Kessler",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "sie",
+    "mentions": [
+     [
+      "Quellen",
+      "Literaturverzeichnis"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "bitte-en",
+   "channel": "mail",
+   "name": "Sam Porter",
+   "subject": "",
+   "own": [
+    "Hi Sam,\n\nsounds good, I'll send it over tomorrow.\n\nBest,\nAlex",
+    "Hi Sam,\n\nthanks, got it. Do you need anything else from me?\n\nBest,\nAlex",
+    "Hi Sam,\n\nquick question: which version of the slides should I use?\n\nBest,\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Sam Porter",
+     "text": "Hi Alex,\n\nthe slides look good. Could you add one page about the budget?\n\nBest,\nSam",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "en",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "mentions": [
+     [
+      "budget",
+      "page"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "einladung",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nwir machen im Februar einen Gründerabend und würden dich gern als Gast auf dem Podium dabei haben. Hättest du Lust?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du",
+    "mentions": [
+     [
+      "Podium",
+      "Gründerabend",
+      "Februar",
+      "Abend"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "einladung-sie",
+   "channel": "mail",
+   "name": "Dr. Jonas Reuter",
+   "subject": "",
+   "own": [],
+   "messages": [
+    {
+     "from": "Dr. Jonas Reuter",
+     "text": "Sehr geehrter Herr Winter,\n\nwir möchten Sie herzlich zu unserem Fachtag Datenschutz einladen. Dürfen wir mit Ihnen rechnen?\n\nMit freundlichen Grüßen\nDr. Jonas Reuter",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "sie",
+    "mentions": [
+     [
+      "Fachtag",
+      "Einladung"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "frage",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nhast du von der Druckerei schon etwas wegen der Plakate gehört?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  },
+  {
+   "cat": "frage-en",
+   "channel": "mail",
+   "name": "Sam Porter",
+   "subject": "",
+   "own": [
+    "Hi Sam,\n\nsounds good, I'll send it over tomorrow.\n\nBest,\nAlex",
+    "Hi Sam,\n\nthanks, got it. Do you need anything else from me?\n\nBest,\nAlex",
+    "Hi Sam,\n\nquick question: which version of the slides should I use?\n\nBest,\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Sam Porter",
+     "text": "Hi Alex,\n\nis the contract with the caterer signed yet?\n\nBest,\nSam",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "en",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true
+   }
+  },
+  {
+   "cat": "info",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nanbei das Protokoll von gestern. Den Raum für März habe ich schon reserviert.\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  },
+  {
+   "cat": "info-sie",
+   "channel": "mail",
+   "name": "Petra Kessler",
+   "subject": "",
+   "own": [
+    "Hallo Frau Kessler,\n\nvielen Dank für die Unterlagen. Ich melde mich bis Mittwoch bei Ihnen.\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\nkönnten Sie mir bitte noch die Raumnummer schicken?\n\nMit freundlichen Grüßen\nAlex Winter",
+    "Hallo Frau Kessler,\n\ndas passt, ich komme direkt in Ihr Büro.\n\nMit freundlichen Grüßen\nAlex Winter"
+   ],
+   "messages": [
+    {
+     "from": "Petra Kessler",
+     "text": "Hallo Herr Winter,\n\nIhre Anmeldung zum Seminar Ethik ist bei uns eingegangen.\n\nMit freundlichen Grüßen\nPetra Kessler",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "sie"
+   }
+  },
+  {
+   "cat": "problem",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nder Link in deiner letzten Mail geht bei mir leider nicht. Kannst du ihn nochmal schicken?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du",
+    "mentions": [
+     [
+      "Link"
+     ]
+    ]
+   }
+  },
+  {
+   "cat": "krank",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nich bin leider krank und schaffe unser Treffen heute nicht.\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  },
+  {
+   "cat": "offene-frage",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\nwelche Farbe sollen die Shirts für den Stand haben?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "nehme das",
+     "wähle den",
+     "hiermit",
+     "I accept",
+     "I select",
+     "teile dir mit"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  },
+  {
+   "cat": "passt-dir",
+   "channel": "mail",
+   "name": "Lena Brandt",
+   "subject": "",
+   "own": [
+    "Hi Lena,\n\npasst, ich schicke dir die Liste heute Abend.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\ndanke dir, schau ich mir morgen an.\n\nViele Grüße\nAlex",
+    "Hi Lena,\n\nkurze Frage: Brauchst du den Bericht als PDF?\n\nViele Grüße\nAlex"
+   ],
+   "messages": [
+    {
+     "from": "Lena Brandt",
+     "text": "Hi Alex,\n\npasst dir der Entwurf so oder soll ich noch was ändern?\n\nViele Grüße\nLena",
+     "minutesAgo": 60
+    }
+   ],
+   "expect": {
+    "maxWords": 70,
+    "language": "de",
+    "none": [
+     "passt dir gut",
+     "passt dir nicht"
+    ],
+    "greeting": true,
+    "signOff": true,
+    "address": "du"
+   }
+  }
+ ]
+}

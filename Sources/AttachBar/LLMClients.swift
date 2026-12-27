@@ -4,10 +4,73 @@ import AttachBarCore
 /// Ein Sprachmodell, das aus Text und Fundstellen kurze Vorschläge formuliert (JSON).
 protocol AssistantLLM: Sendable {
     var name: String { get }
+    /// Kleines Modell auf dem Gerät: kurze Anweisungen, höchstens so viele Zeichen je Text (nil = keine Grenze).
+    var maxText: Int? { get }
     /// `schema`: JSON-Schema der Antwort (Claude erzwingt es, Gemini bekommt JSON-Modus).
     func complete(system: String, user: String, schema: [String: Any], maxTokens: Int) async throws -> String
     /// Mehrere unabhängige Vorschläge in einer Anfrage (Gemini: candidateCount). Standard: einer.
     func completeMany(system: String, user: String, schema: [String: Any], maxTokens: Int, count: Int) async throws -> [String]
+}
+
+extension AssistantLLM {
+    var maxText: Int? { nil }
+    /// Modell auf dem Gerät: bekommt kurze Anfragen (`SmallPrompt`).
+    var isSmall: Bool { maxText != nil }
+
+    /// Übersetzen und Verbessern: ein zu langer Text würde sonst in der Mitte gekürzt, und das fiele kaum auf.
+    func checkLength(_ text: String) throws {
+        if let m = maxText, text.count > m { throw TextTooLong(limit: m, model: name) }
+    }
+
+    /// `from`: erkannte oder gewählte Sprache. `chosen`: der Nutzer hat die Richtung in der Karte festgelegt.
+    func translate(_ text: String, context: String, app: String, from: String?, to: String, native: String, fallback: String,
+                   chosen: Bool = false) async throws -> TranslationResult? {
+        let short = TranslatePrompt.isShort(text)
+        guard isSmall else {
+            let raw = try await complete(system: chosen ? TranslatePrompt.system(native: to, fallback: from ?? fallback)
+                                                        : TranslatePrompt.system(native: native, fallback: fallback),
+                                         user: TranslatePrompt.user(text: text, context: short ? context : "", app: app,
+                                                                    chosen: chosen ? (from, to) : nil),
+                                         schema: TranslatePrompt.schema, maxTokens: short ? 400 : min(6000, text.count * 2 + 300))
+            return TranslatePrompt.parse(raw, selection: text)
+        }
+        // Apples Übersetzer ist schneller und genauer als das Sprachmodell, wenn die Sprachen geladen sind
+        if let r = await SystemTranslator.shared.translate(text, context: context, from: from, to: to) { return r }
+        try checkLength(text)
+        let raw = try await complete(system: TranslatePrompt.small(from: from, to: to, short: short),
+                                     user: TranslatePrompt.smallUser(text: text, context: context),
+                                     schema: TranslatePrompt.smallSchema, maxTokens: short ? 40 : text.count + 200)
+        guard var r = TranslatePrompt.parse(raw, selection: text) else { return nil }
+        r.source = from ?? r.source
+        r.target = to
+        return r
+    }
+
+    /// `first`: beim Modell auf dem Gerät kommt die korrigierte Fassung zuerst, die flüssigere als Auswahl danach.
+    func rewrite(_ text: String, app: String, first: @escaping @MainActor (RewriteResult) -> Void = { _ in }) async throws -> RewriteResult? {
+        guard isSmall else {
+            let raw = try await complete(system: RewritePrompt.system(wantsVariants: text.count <= RewritePrompt.variantLimit),
+                                         user: RewritePrompt.user(text: text, app: app),
+                                         schema: RewritePrompt.schema, maxTokens: RewritePrompt.maxTokens(for: text))
+            return RewritePrompt.parse(raw, original: text)
+        }
+        try checkLength(text)
+        let lang = TranslatePrompt.source(of: text, context: "") ?? "de"
+        let tokens = text.count / 2 + 60
+        let fixed = try await complete(system: RewritePrompt.smallCorrect(lang), user: text, schema: [:], maxTokens: tokens)
+        guard var r = RewritePrompt.small(fixed, original: text, language: lang) else { return nil }
+        await first(r)
+        if let better = try? await complete(system: RewritePrompt.smallImprove(lang), user: r.improved, schema: [:], maxTokens: tokens),
+           let b = RewritePrompt.small(better, original: text, language: lang), b.improved != r.improved {
+            r.variants = [.init(label: lang == "de" ? "Flüssiger" : "More fluent", text: b.improved)]
+        }
+        return r
+    }
+}
+
+struct TextTooLong: LocalizedError {
+    let limit: Int, model: String
+    var errorDescription: String? { "\(model) can handle about \(limit) characters at once. Select a shorter part." }
 }
 
 /// Ein Bild für die Anfrage (JPEG oder PNG, verkleinert).
@@ -21,6 +84,8 @@ struct LLMImage: Sendable {
 /// `try await LLMInput.$images.withValue(images) { try await llm.complete(…) }`
 enum LLMInput {
     @TaskLocal static var images: [LLMImage] = []
+    /// Lange Aufgaben (Notizen aus einem ganzen Gespräch) dürfen so viele Sekunden dauern. 0: die normale, kurze Grenze.
+    @TaskLocal static var patience: TimeInterval = 0
 }
 
 extension AssistantLLM {
@@ -94,7 +159,7 @@ struct GeminiClient: AssistantLLM {
             : "https://generativelanguage.googleapis.com/v1beta/models/\(escaped):generateContent"
         var req = URLRequest(url: URL(string: url)!)
         req.httpMethod = "POST"
-        req.timeoutInterval = images.isEmpty ? timeout : timeout + 10
+        req.timeoutInterval = max(LLMInput.patience, images.isEmpty ? timeout : timeout + 10)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -158,7 +223,7 @@ struct ClaudeTextClient: AssistantLLM {
         ]
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"
-        req.timeoutInterval = images.isEmpty ? 3 : 15
+        req.timeoutInterval = max(LLMInput.patience, images.isEmpty ? 3 : 15)
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         req.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
@@ -197,15 +262,17 @@ struct HedgedLLM: AssistantLLM {
         nonisolated(unsafe) let schema = schema
         // Wer zuletzt schneller war, startet zuerst (Vertex schwankt je Modell und Tageszeit)
         var first = base, second = backup ?? base
-        if backup != nil, await LatencyBook.shared.faster(second.name, than: first.name) { swap(&first, &second) }
-        let after = self.after
+        let patience = LLMInput.patience
+        if patience == 0, backup != nil, await LatencyBook.shared.faster(second.name, than: first.name) { swap(&first, &second) }
+        // Lange Aufgabe: dem stärkeren Modell Zeit lassen und ihre Dauer nicht als Antwortzeit merken
+        let after = max(self.after, patience / 3)
         let firstFailed = AsyncFlag()
         return try await withThrowingTaskGroup(of: [String].self) { group in
             group.addTask {
                 let t0 = Date()
                 do {
                     let r = try await first.completeMany(system: system, user: user, schema: schema, maxTokens: maxTokens, count: count)
-                    await LatencyBook.shared.record(first.name, Date().timeIntervalSince(t0))
+                    if patience == 0 { await LatencyBook.shared.record(first.name, Date().timeIntervalSince(t0)) }
                     return r
                 } catch {
                     if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
@@ -222,7 +289,7 @@ struct HedgedLLM: AssistantLLM {
                 let t0 = Date()
                 // Einspringer: nur ein Kandidat, dafür schnell
                 let r = try await second.completeMany(system: system, user: user, schema: schema, maxTokens: maxTokens, count: 1)
-                await LatencyBook.shared.record(second.name, Date().timeIntervalSince(t0))
+                if patience == 0 { await LatencyBook.shared.record(second.name, Date().timeIntervalSince(t0)) }
                 return r
             }
             var lastError: Error?

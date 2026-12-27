@@ -154,6 +154,18 @@ final class CalendarSource: @unchecked Sendable {
     }
 
     /// Termin in den Standardkalender eintragen. Liefert die Kennung des neuen Termins.
+    /// Aufgabe aus einem Gespräch in Apples Erinnerungen, in die Standardliste.
+    func addReminder(_ title: String, notes: String) throws {
+        func fail(_ m: String) -> NSError { NSError(domain: "AttachBar", code: 3, userInfo: [NSLocalizedDescriptionKey: m]) }
+        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
+            throw fail("Allow AttachBar in System Settings → Privacy & Security → Reminders.")
+        }
+        guard let list = store.defaultCalendarForNewReminders() else { throw fail("No default list set in Reminders") }
+        let r = EKReminder(eventStore: store)
+        r.title = title; r.notes = notes; r.calendar = list
+        try store.save(r, commit: true)
+    }
+
     func addEvent(title: String, start: Date, end: Date, location: String, notes: String) throws -> String {
         guard isAuthorized else { throw NSError(domain: "AttachBar", code: 1, userInfo: [NSLocalizedDescriptionKey: "No calendar access"]) }
         guard let cal = targetCalendar else {
@@ -232,7 +244,7 @@ final class CalendarSource: @unchecked Sendable {
     /// Termine in einem Zeitraum für die Meeting-Vorbereitung (mit Teilnehmenden, ohne einen selbst).
     func meetings(from: Date, to: Date) -> [MeetingInfo] {
         guard isAuthorized else { return [] }
-        return events().filter { $0.startDate < to && $0.endDate > from }.map(Self.meeting)
+        return events().filter { $0.startDate < to && $0.endDate > from && $0.status != .canceled }.map(Self.meeting)
     }
 
     /// Frühere Termine mit gleichem Titel (Serien wie "Roadmap Sync"): Datum und Notizen.
@@ -672,11 +684,13 @@ enum CompletionEvalRunner {
         guard let file = try? CompletionEvalFile.load(URL(fileURLWithPath: path)) else { print("Datei nicht lesbar"); exit(1) }
         let d = UserDefaults.standard
         let provider = d.string(forKey: "assistantProvider") ?? "gemini"
-        guard let key = Keychain.get("google-api-key") else { print("Kein Google-Schlüssel"); exit(1) }
-        let llm = GeminiClient.raced(apiKey: key, model: d.string(forKey: "geminiModel") ?? GeminiClient.defaultModel,
-                                     vertex: provider == "vertex")
+        let apple = CommandLine.arguments.contains("--apple") ? AppleIntelligence.make() : nil
+        let key = Keychain.get("google-api-key") ?? ""
+        guard apple != nil || !key.isEmpty else { print("Kein Google-Schlüssel"); exit(1) }
+        let llm: AssistantLLM = apple ?? GeminiClient.raced(apiKey: key, model: d.string(forKey: "geminiModel") ?? GeminiClient.defaultModel,
+                                                            vertex: provider == "vertex")
         let agenda = Agenda.text(file.agendaEvents, now: file.now)
-        let smart = GeminiClient.smart(apiKey: key, vertex: provider == "vertex")
+        let smart: AssistantLLM = apple ?? GeminiClient.smart(apiKey: key, vertex: provider == "vertex")
         let useSmart = CommandLine.arguments.contains("--smart")
         let fastOnly = CommandLine.arguments.contains("--fast-only")
         nonisolated(unsafe) var done = false
@@ -705,7 +719,7 @@ enum CompletionEvalRunner {
                                 let ag = [agenda, Agenda.availability(events, days: days, now: file.now, question: sig)].filter { !$0.isEmpty }.joined(separator: "\n")
                                 let mem = file.recall(c, query: sig)
                                 let user = ReplyPrompt.user(app: "WhatsApp", window: "", screen: screen, last: sig, agenda: ag,
-                                                            recent: recent, memory: mem.text, context: [], now: file.now)
+                                                            recent: recent, memory: mem.text, context: [], now: file.now, small: smart.isSmall)
                                 let raw = try await smart.complete(system: ReplyPrompt.system, user: user, schema: LLMSchemas.completion, maxTokens: 200)
                                 var r = ReplyPrompt.parse(raw)
                                 if let x = r, !ReplyPrompt.isGrounded(x, known: screen + " " + ag + " " + recent + " " + mem.text, freeTimes: ag.contains("Verfügbarkeit")) { r = nil }
@@ -715,7 +729,7 @@ enum CompletionEvalRunner {
                                 let days = DateMentions.days(in: original, now: file.now)
                                 let avail = Agenda.availability(events, days: days, now: file.now)
                                 let user = MailPrompt.user(app: "Outlook", window: "", before: before, original: original,
-                                                           availability: avail, agenda: "", recent: recent, name: "Alex Berger", now: file.now)
+                                                           availability: avail, agenda: "", recent: recent, name: "Alex Berger", now: file.now, small: smart.isSmall)
                                 let raw = try await smart.complete(system: MailPrompt.system, user: user, schema: LLMSchemas.completion, maxTokens: 600)
                                 var r = MailPrompt.parse(raw, before: before)
                                 if let x = r, !ReplyPrompt.isGrounded(x, known: [original, avail, recent, before, "2026"].joined(separator: " "), freeTimes: !avail.isEmpty) {
@@ -750,7 +764,7 @@ enum CompletionEvalRunner {
                                 let user = CompletionPrompt.user(text: c.text, app: c.app ?? (c.field == nil ? "WhatsApp" : "Microsoft Word"), window: "",
                                                                  field: c.field ?? "", agenda: ag,
                                                                  screen: screen, recent: recent, memory: mem.text, examples: mem.examples,
-                                                                 dates: dates, context: context, mail: isMail, now: file.now)
+                                                                 dates: dates, context: context, mail: isMail, now: file.now, small: llm.isSmall)
                                 let raws = try await (useSmart ? smart : llm).completeMany(system: CompletionPrompt.system, user: user,
                                     schema: LLMSchemas.completion, maxTokens: isMail ? 140 : 80,
                                     count: fastOnly || !(!ag.isEmpty || !dates.isEmpty || AssistantText.isPersonal(c.text) || !recent.isEmpty || !(c.memory ?? []).isEmpty) ? 1 : 3)
@@ -775,7 +789,7 @@ enum CompletionEvalRunner {
                         }
                     }
                 }
-                while next < min(4, file.cases.count) { add(next); next += 1 }
+                while next < min(llm.isSmall ? 1 : 4, file.cases.count) { add(next); next += 1 }
                 for await r in group {
                     out.append(r)
                     if next < file.cases.count { add(next); next += 1 }
@@ -816,8 +830,10 @@ enum ReplyEvalRunner {
         do { file = try ReplyEvalFile.load(URL(fileURLWithPath: path)) } catch { print("Datei nicht lesbar: \(error)"); exit(1) }
         let d = UserDefaults.standard
         let provider = d.string(forKey: "assistantProvider") ?? "gemini"
-        guard let key = Keychain.get("google-api-key") else { print("Kein Google-Schlüssel"); exit(1) }
-        let llm = GeminiClient.smart(apiKey: key, vertex: provider == "vertex")
+        let apple = CommandLine.arguments.contains("--apple") ? AppleIntelligence.make() : nil
+        let key = Keychain.get("google-api-key") ?? ""
+        guard apple != nil || !key.isEmpty else { print("Kein Google-Schlüssel"); exit(1) }
+        let llm: AssistantLLM = apple ?? GeminiClient.smart(apiKey: key, vertex: provider == "vertex")
         let events = file.agendaEvents
         nonisolated(unsafe) var done = false
         Task.detached {
@@ -829,15 +845,15 @@ enum ReplyEvalRunner {
                     group.addTask {
                         let conv = file.conversation(c)
                         let t0 = Date()
-                        let tone = ToneProfile.build(from: conv.ownHistory)
+                        let tone = ToneProfile.build(for: conv)
                         let question = conv.unanswered.map(\.text).joined(separator: "\n")
                         var days = DateMentions.days(in: question, now: file.now)
                         if days.isEmpty, Agenda.isOffer(question) { days = DateMentions.workdays(from: file.now, count: 5) }
                         let agenda = events.isEmpty ? "" : Agenda.text(events, now: file.now)
                         let availability = events.isEmpty ? "" : Agenda.availability(events, days: days, now: file.now, question: question)
                         let user = InboxPrompt.user(conv, tone: tone, myName: file.myName, agenda: agenda, availability: availability,
-                                                    memory: "", now: file.now)
-                        let raw = try? await llm.complete(system: InboxPrompt.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
+                                                    memory: "", now: file.now, small: llm.isSmall, notes: c.notes ?? "")
+                        let raw = try? await llm.complete(system: c.notes == nil ? InboxPrompt.system : MailNotes.system, user: user, schema: InboxPrompt.schema, maxTokens: 1500)
                         var parsed = raw.map { InboxPrompt.finish($0, conversation: conv, tone: tone, myName: file.myName) } ?? []
                         if let lang = InboxPrompt.replyLanguage(conv), !parsed.isEmpty {
                             var ok = InboxPrompt.inLanguage(parsed, lang)
@@ -852,7 +868,7 @@ enum ReplyEvalRunner {
                         return (i, parsed, Int(Date().timeIntervalSince(t0) * 1000))
                     }
                 }
-                while next < min(4, file.cases.count) { add(next); next += 1 }
+                while next < min(llm.isSmall ? 1 : 4, file.cases.count) { add(next); next += 1 }
                 for await r in group {
                     out.append(r)
                     if next < file.cases.count { add(next); next += 1 }
@@ -865,7 +881,7 @@ enum ReplyEvalRunner {
             var times: [Int] = []
             for (i, s, ms) in results {
                 let c = file.cases[i]
-                let texts = s.map(\.text)
+                let texts = c.notes == nil ? s.map(\.text) : Array(s.map(\.text).prefix(1))
                 let fails = file.failures(texts, c.expect)
                 for t in texts { suggestionsAll += 1; if file.check(t, c.expect).isEmpty { suggestionsOK += 1 } }
                 if fails.isEmpty { passed += 1 }
@@ -906,7 +922,7 @@ enum ChatGenerateDebug {
         let myName = NSFullUserName()
         nonisolated(unsafe) var done = false
         Task.detached {
-            let tone = ToneProfile.build(from: c.ownHistory)
+            let tone = ToneProfile.build(for: c)
             let user = InboxPrompt.user(c, tone: tone, myName: myName, agenda: "", availability: "", memory: "")
             let t0 = Date()
             do {

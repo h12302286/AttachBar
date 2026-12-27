@@ -3,13 +3,14 @@ import AppKit
 import AttachBarCore
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, model, writing, shortcuts, knowledge, memory, connections, files
+    case general, model, writing, voice, shortcuts, knowledge, memory, connections, files
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "General"
         case .model: "AI model"
         case .writing: "Writing"
+        case .voice: "Voice & meetings"
         case .shortcuts: "Shortcuts"
         case .knowledge: "Knowledge"
         case .memory: "Memory"
@@ -22,6 +23,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"
         case .model: "cpu.fill"
         case .writing: "text.cursor"
+        case .voice: "mic.fill"
         case .shortcuts: "command"
         case .knowledge: "books.vertical.fill"
         case .memory: "brain.head.profile"
@@ -34,6 +36,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: .gray
         case .model: .purple
         case .writing: .blue
+        case .voice: .red
         case .shortcuts: .indigo
         case .knowledge: .orange
         case .memory: .pink
@@ -45,7 +48,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .general: "Startup, pause and the permissions AttachBar needs."
         case .model: "Which AI writes your suggestions, and what is sent to it."
-        case .writing: "Completion while you type and reply suggestions in chats."
+        case .writing: "Mail replies in your tone and completion while you type."
+        case .voice: "Speak instead of typing, and get notes from your calls."
         case .shortcuts: "Your own shortcut for every tool."
         case .knowledge: "What AttachBar may look at to make suggestions fit."
         case .memory: "What is remembered on this Mac, and for how long."
@@ -106,6 +110,8 @@ struct SettingsView: View {
                         .tag(page)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Backdrop(side: true).ignoresSafeArea())
             .navigationSplitViewColumnWidth(190)
         } detail: {
             Form {
@@ -122,14 +128,21 @@ struct SettingsView: View {
                 page(nav.page)
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .background(Backdrop().ignoresSafeArea())
             .id(nav.page)
             .navigationTitle(nav.page.title)
         }
         .frame(minWidth: 780, idealWidth: 780, minHeight: 560, idealHeight: 620)
+        .tint(Look.violet)
         .onAppear {
             assistantState.refreshAccess(calendar: assistant.calendar, contacts: assistant.contacts)
             refreshPermissions()
             // Schlüssel werden beim Start im Hintergrund geladen: Stand beim Öffnen neu lesen
+            hasGoogleKey = settings.googleAPIKey != nil
+            hasAPIKey = settings.claudeAPIKey != nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Keychain.didUnlock)) { _ in
             hasGoogleKey = settings.googleAPIKey != nil
             hasAPIKey = settings.claudeAPIKey != nil
         }
@@ -138,7 +151,7 @@ struct SettingsView: View {
 
     private func refreshPermissions() {
         trusted = Permissions.isTrusted
-        diskAccess = MessageSources.access(MessageSources.iMessageDB) == .ok || MessageSources.access(MessageSources.whatsAppDB) == .ok
+        diskAccess = AppleMail.access() == .ok || MessageSources.access(MessageSources.iMessageDB) == .ok || MessageSources.access(MessageSources.whatsAppDB) == .ok
     }
 
     @ViewBuilder private func page(_ page: SettingsPage) -> some View {
@@ -146,6 +159,7 @@ struct SettingsView: View {
         case .general: generalPage
         case .model: modelPage
         case .writing: writingPage
+        case .voice: VoiceSettingsView(settings: settings)
         case .shortcuts: shortcutsPage
         case .knowledge: knowledgePage
         case .memory: Section { MemorySettingsView(memory: assistant.longMemory) }
@@ -181,10 +195,14 @@ struct SettingsView: View {
                     launchAtLogin = settings.launchAtLogin
                 }
             Toggle("Pause AttachBar", isOn: $settings.isPaused)
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle("Hide windows when I switch to another app", isOn: $settings.windowsStepAside)
+                caption("Meetings and Message Center step aside. Click AttachBar in the Dock to bring them back.")
+            }
         }
         Section("Permissions") {
             permissionRow("Accessibility", "Needed to see text fields and insert suggestions.", granted: trusted) { Permissions.showOnboarding() }
-            permissionRow("Full Disk Access", "Reads WhatsApp and Messages chats for replies in your tone.", granted: diskAccess) { openPrivacy("Privacy_AllFiles") }
+            permissionRow("Full Disk Access", settings.chatsEnabled ? "Reads Apple Mail, WhatsApp and Messages for replies in your tone." : "Reads Apple Mail for replies in your tone.", granted: diskAccess) { openPrivacy("Privacy_AllFiles") }
             permissionRow("Calendar", "Suggested times are really free.", granted: assistantState.calendarAccess) {
                 openPrivacy("Privacy_Calendars"); assistant.requestAccessIfNeeded()
             }
@@ -242,7 +260,7 @@ struct SettingsView: View {
         }
         if settings.assistantProvider != "local" && settings.assistantProvider != "apple" {
             Section("What gets sent") {
-                caption("The last sentences before the cursor, the visible text of the current window, and matching context lines (events, reminders, contacts, files, mail, recently viewed windows). Nothing is stored on disk.")
+                caption("The last sentences before the cursor, the visible text of the current window, and matching context lines (events, reminders, contacts, files, mail, recently viewed windows). With dictation or meeting notes: the recognized text, never the audio. Nothing is stored on disk by AttachBar for this.")
             }
         }
     }
@@ -259,18 +277,27 @@ struct SettingsView: View {
                         .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                 }
         }
-        Section("Replies") {
-            Toggle("Suggest three replies when a chat message arrives and the field is empty", isOn: $settings.assistantReplies)
-            caption("↑↓ to choose, ↩ or ⇥ to insert, esc to dismiss. After esc the card stays closed in that chat until you press ⇥ in the empty field.")
-            Toggle("Before you ask a question in a chat, check whether the answer is already on your Mac", isOn: $settings.questionCheck)
-            caption("Only real questions for information (a link, a file, a date, a number), not small talk. Searches chats, mails, saved links, memory and files.")
-            Toggle("Spot appointments you agreed on in chats and mails and suggest them for your calendar", isOn: $settings.appointmentDetect)
-            TargetCalendarPicker(calendar: assistant.calendar)
-            caption("Nothing is added without your OK: confirm in the Message Center or reply “ja” to your WhatsApp assistant.")
+        Section("Mail") {
+            Toggle("Suggest three replies when you answer a mail", isOn: $settings.assistantReplies)
+            caption("In Outlook, Apple Mail, Spark, Superhuman, Mimestream and Gmail. ↑↓ to choose, ↩ or ⇥ to insert, esc to dismiss. Or type a few keywords and press \(rewriteKey): AttachBar writes the finished mail from them.")
             Toggle("Prepare replies to new mails in the background", isOn: $settings.prepareReplies)
             caption("Replying in Outlook or Mail then starts with a draft in your tone.")
+            Toggle("Spot appointments you agreed on and suggest them for your calendar", isOn: $settings.appointmentDetect)
+            TargetCalendarPicker(calendar: assistant.calendar)
+            caption("You get a notification on this Mac with “Add to calendar”. Nothing is added without your OK: confirm there, in the Message Center or reply “ja” to your WhatsApp assistant.")
+            NotificationHint()
+        }
+        Section("Chats (optional)") {
+            Toggle("Also help in WhatsApp and Messages", isOn: $settings.chatsEnabled)
+            caption("Off by default. When on, AttachBar reads these chats on this Mac, shows three replies above the empty field and lists open chats in the Message Center.")
+            if settings.chatsEnabled {
+                Toggle("Before you ask a question in a chat, check whether the answer is already on your Mac", isOn: $settings.questionCheck)
+                caption("Only real questions for information (a link, a file, a date, a number), not small talk. Searches chats, mails, saved links, memory and files.")
+            }
         }
     }
+
+    private var rewriteKey: String { let k = ShortcutStore.shared.label(.rewrite); return k.isEmpty ? "the Improve shortcut" : k }
 
     @ViewBuilder private var shortcutsPage: some View {
         Section("Shortcuts") {
@@ -297,11 +324,12 @@ struct SettingsView: View {
             Toggle("Translate selected text with the shortcut", isOn: $settings.translateEnabled)
             Picker("Translate into", selection: $settings.translateTarget) {
                 Text("Automatic (your system language)").tag("auto")
-                ForEach(["de", "en", "fr", "es", "it", "nl", "pt", "pl", "tr", "sv"], id: \.self) { code in
+                ForEach(TranslatePrompt.choices(first: ["de", "en"]), id: \.self) { code in
                     Text(TranslatePrompt.names[code] ?? code).tag(code)
                 }
             }
-            caption("Best translation in context, alternatives, synonyms and meaning. ⇥ replaces the selection in text fields (otherwise copies), ⌥1 to ⌥3 takes an alternative. Text already in your language is translated into English.")
+            TranslationHint(settings: settings)
+            caption("Best translation in context, alternatives, synonyms and meaning. ⇥ replaces the selection in text fields (otherwise copies), ⌥1 to ⌥3 takes an alternative. Text already in your language is translated into English. Click the languages in the card to choose others.")
         }
         Section("Improve writing") {
             Toggle("Improve selected text with the shortcut", isOn: $settings.rewriteEnabled)
@@ -451,9 +479,14 @@ struct KeyField: View {
 
     var body: some View {
         LabeledContent(title) {
-            if saved && !replacing {
+            if Keychain.isLocked && !replacing {
                 HStack(spacing: 8) {
-                    Label("Saved in Keychain", systemImage: "checkmark.seal.fill")
+                    Label("Keychain access needed", systemImage: "lock.fill").foregroundStyle(.orange).font(.callout)
+                    Button("Allow …") { Keychain.unlock(asked: true) }
+                }
+            } else if saved && !replacing {
+                HStack(spacing: 8) {
+                    Label(Keychain.isInKeychain ? "Saved in Keychain" : "Saved in a private file", systemImage: "checkmark.seal.fill")
                         .foregroundStyle(.green).font(.callout)
                     Button("Replace") { replacing = true }
                     Button("Delete", role: .destructive) { delete(); saved = false }
@@ -502,8 +535,7 @@ final class SettingsWindowController {
             window = w
         }
         if activate {
-            NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
+            if let window { AppWindows.shared.present(window, stepsAside: false) }
         } else {
             window?.orderBack(nil)
         }
@@ -583,7 +615,7 @@ struct ClaudeConnectorRow: View {
             .disabled(!settings.claudeConnector)
             if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
         }
-        Text("Changes to this switch take effect after AttachBar restarts.").font(.caption).foregroundStyle(.secondary)
+        Text("Only turn this on if you use it: while it is on, programs on this Mac can ask AttachBar for your mails and chats.").font(.caption).foregroundStyle(.secondary)
     }
 }
 
@@ -645,5 +677,43 @@ struct TargetCalendarPicker: View {
             }
         }
         .onChange(of: target) { _, _ in _ = calendar.moveAttachBarEvents() }
+    }
+}
+
+/// Sind Mitteilungen ausgeschaltet, kommt ein erkannter Termin wieder unbemerkt an: das hier zeigen.
+private struct NotificationHint: View {
+    @State private var denied = false
+    var body: some View {
+        Group {
+            if denied {
+                HStack {
+                    Label("Notifications are off for AttachBar.", systemImage: "bell.slash").font(.system(size: 12)).foregroundStyle(.orange)
+                    Spacer()
+                    Button("Open System Settings") {
+                        if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(u) }
+                    }
+                }
+            }
+        }
+        .task { denied = await Notifier.shared.access() == .denied }
+    }
+}
+
+/// Ohne Cloud-Schlüssel: übersetzt Apples Übersetzer, oder fehlen die Sprachen noch?
+private struct TranslationHint: View {
+    @ObservedObject var settings: AppSettings
+    @State private var missing = false
+    var body: some View {
+        Group {
+            if missing {
+                Text("For fast offline translation, download the languages in System Settings → General → Language & Region → Translation Languages.")
+                    .font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task(id: settings.translateTarget + settings.assistantProvider) {
+            guard ["apple", "local"].contains(settings.assistantProvider) else { missing = false; return }
+            let (native, fallback) = TranslatePrompt.languages(setting: settings.translateTarget, preferred: Locale.preferredLanguages)
+            missing = await SystemTranslator.shared.state(from: fallback, to: native) == .needsDownload
+        }
     }
 }

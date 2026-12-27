@@ -141,6 +141,8 @@ public struct ReplyEvalFile: Decodable {
         public let others: [String]?
         public let messages: [Message]
         public let own: [String]?
+        /// Stichworte: daraus soll die fertige Mail werden (statt drei Vorschlägen).
+        public let notes: String?
         public let expect: Expect
     }
     public let now: Date

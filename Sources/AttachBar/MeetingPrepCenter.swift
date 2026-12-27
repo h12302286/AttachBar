@@ -38,6 +38,10 @@ final class MeetingPrepController: ObservableObject {
         }
     }
     private var appointmentWatch: AnyCancellable?
+    enum Tab: Hashable { case meetings, notes }
+    @Published var tab = Tab.meetings
+    /// Notizen eines früheren Gesprächs rechts offen.
+    @Published var openRecord: String?
     /// Formular "Neuer Termin" rechts offen.
     @Published var composing = false
     /// To-do-Liste aus dem Chat mit dir selbst.
@@ -46,17 +50,29 @@ final class MeetingPrepController: ObservableObject {
         get { defaults.string(forKey: "chatLastEventID") }
         set { defaults.set(newValue, forKey: "chatLastEventID") }
     }
-    private let todoFile: URL = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AttachBar")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("todos.json")
-    }()
+    /// Erst speichern, wenn das Gespeicherte gelesen ist (Schlüsselbund kann nach einem Update gesperrt sein).
+    private var storeLoaded = false
+    private var unlockObserver: NSObjectProtocol?
+
+    private func loadStore() {
+        guard !storeLoaded else { return }
+        let savedTodos = SealedStore.load([TodoItem].self, "todos")
+        let savedBriefs = SealedStore.load([String: MeetingBrief].self, "meeting-briefs")
+        if case .locked = savedTodos { return }
+        if case .value(let list) = savedTodos { todos = list + todos }
+        if case .value(let b) = savedBriefs {
+            // Nur die letzten 30 Tage behalten
+            briefs = b.filter { Date().timeIntervalSince($0.value.generatedAt) < 30 * 86400 }.mapValues { $0.withoutRepeats() }.merging(briefs) { $1 }
+        }
+        storeLoaded = true
+    }
+
     private var openTodos: [TodoItem] { todos.filter { $0.done == nil } }
 
     private func saveTodos() {
         // Erledigtes nach 14 Tagen vergessen
         todos.removeAll { ($0.done ?? .distantFuture) < Date().addingTimeInterval(-14 * 86400) }
-        if let d = try? JSONEncoder().encode(todos) { try? d.write(to: todoFile, options: .atomic) }
+        if storeLoaded { SealedStore.save(todos, "todos") }
     }
 
     private func sendTodos() { send(AssistantChat.todoList(todos), pin: true) }
@@ -96,11 +112,13 @@ final class MeetingPrepController: ObservableObject {
         self.assistant = assistant
         eveningList = UserDefaults.standard.object(forKey: "meetingEveningList") as? Bool ?? true
         eveningHour = UserDefaults.standard.object(forKey: "meetingEveningHour") as? Int ?? 19
-        if let d = try? Data(contentsOf: todoFile), let list = try? JSONDecoder().decode([TodoItem].self, from: d) { todos = list }
         if let jid = defaults.string(forKey: "meetingChatJID") {
             paired = (jid, defaults.string(forKey: "meetingChatName") ?? "", defaults.string(forKey: "meetingChatNumber") ?? "")
         }
-        briefs = Self.loadBriefs()
+        loadStore()
+        unlockObserver = NotificationCenter.default.addObserver(forName: Keychain.didUnlock, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.loadStore() }
+        }
     }
 
     var ownEmails: Set<String> {
@@ -116,6 +134,14 @@ final class MeetingPrepController: ObservableObject {
     }
 
     /// Termine der nächsten 7 Tage, die nach einem Gespräch aussehen.
+    #if DIAGNOSTICS
+    /// Erfundene Termine für Kontrollbilder.
+    func show(_ list: [MeetingInfo], brief: MeetingBrief) {
+        meetings = list
+        if let m = list.first { briefs[m.id] = brief; selection = m.id }
+    }
+    #endif
+
     func refresh() {
         let now = Date()
         let own = ownEmails
@@ -178,9 +204,13 @@ final class MeetingPrepController: ObservableObject {
         let previous = assistant.calendar.previous(title: m.title, before: m.start)
         let memory = MeetingPrompt.relevantMemory(
             assistant.longMemory.recall(for: m.title + " " + terms.joined(separator: " "), app: "Calendar").text, terms: terms)
-        let snippets = related + files
+        // Notizen aus früheren Gesprächen mit denselben Leuten und was man sich selbst schon aufgeschrieben hat
+        let archive = MeetingArchive.shared
+        let earlier = MeetingRecord.earlier(archive.records, for: m, ownEmails: own)
+        let noted = archive.notes(for: m.id)
+        let snippets = earlier + (noted.isEmpty ? [] : [AssistantSnippet(id: "own", kind: .file, title: "Your notes", text: String(noted.prefix(2000)))]) + related + files
         lastCounts = "mails/chats \(related.count), files \(files.count), earlier \(previous.count), memory \(memory.isEmpty ? 0 : 1), terms \(terms.count)+\(topic.count)"
-        let user = MeetingPrompt.user(m, snippets: snippets, previous: previous, memory: memory, me: NSFullUserName(), around: allEvents)
+        let user = MeetingPrompt.user(m, snippets: snippets, previous: previous, memory: memory, me: NSFullUserName(), around: llm.isSmall ? [] : allEvents)   // Das kleine Modell mischt Nachbartermine in die Zusammenfassung
         do {
             let raw = try await llm.complete(system: MeetingPrompt.system, user: user, schema: MeetingPrompt.schema, maxTokens: 1800)
             guard var brief = MeetingPrompt.parse(raw, snippets: snippets) else { error = "The model's answer couldn't be read"; return nil }
@@ -538,21 +568,8 @@ final class MeetingPrepController: ObservableObject {
 
     // MARK: Speichern
 
-    private static var file: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("AttachBar")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("meeting-briefs.json")
-    }
-
-    private static func loadBriefs() -> [String: MeetingBrief] {
-        guard let d = try? Data(contentsOf: file), let b = try? JSONDecoder().decode([String: MeetingBrief].self, from: d) else { return [:] }
-        // Nur die letzten 30 Tage behalten
-        return b.filter { Date().timeIntervalSince($0.value.generatedAt) < 30 * 86400 }
-    }
-
     private func saveBriefs() {
-        guard let d = try? JSONEncoder().encode(briefs) else { return }
-        try? d.write(to: Self.file, options: .atomic)
+        if storeLoaded { SealedStore.save(briefs, "meeting-briefs") }
     }
 }
 
@@ -562,8 +579,10 @@ final class MeetingPrepController: ObservableObject {
 final class MeetingPrepWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     let controller: MeetingPrepController
+    let recorder: MeetingRecorder
+    var openVoiceSettings: () -> Void = {}
 
-    init(controller: MeetingPrepController) { self.controller = controller }
+    init(controller: MeetingPrepController, recorder: MeetingRecorder) { self.controller = controller; self.recorder = recorder }
 
     func toggle() {
         if let w = window, w.isVisible, NSApp.isActive, w.isKeyWindow { w.performClose(nil); return }
@@ -581,21 +600,26 @@ final class MeetingPrepWindowController: NSObject, NSWindowDelegate {
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.minSize = NSSize(width: 760, height: 480)
-            w.contentView = NSHostingView(rootView: MeetingPrepView(model: controller))
+            w.contentView = NSHostingView(rootView: MeetingPrepView(model: controller, recorder: recorder, openVoiceSettings: { [weak self] in self?.openVoiceSettings() }))
             w.center()
+            w.backgroundColor = Look.baseNS
             w.setFrameAutosaveName("AttachBarMeetings")
             w.delegate = self
             window = w
         }
         controller.refresh()
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window { AppWindows.shared.present(window, stepsAside: true) }
     }
 }
 
 struct MeetingPrepView: View {
     @ObservedObject var model: MeetingPrepController
+    @ObservedObject var recorder: MeetingRecorder
+    var openVoiceSettings: () -> Void = {}
+    @ObservedObject private var archive = MeetingArchive.shared
+    @State private var search = ""
     @State private var hovered: String?
+    @State private var windowVisible = true
 
     /// Ort lesbar: Video-Links als Dienstname ("Google Meet") statt der langen Adresse.
     static func place(_ location: String) -> String {
@@ -608,50 +632,107 @@ struct MeetingPrepView: View {
         return URL(string: location)?.host ?? location
     }
 
-    private var accent: LinearGradient {
-        LinearGradient(colors: [Glow.colors[0], Glow.colors[2]], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
                 .frame(width: 330)
-                .background(SidebarMaterial())
-            Divider()
+                .background(Backdrop(side: true))
+            Rectangle().fill(Look.line).frame(width: 1)
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Backdrop())
         }
         .ignoresSafeArea()
+        .tint(Look.violet)
+        .onChange(of: model.tab) { _, t in if t == .notes { model.composing = false } }
     }
 
     // MARK: Links
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Meetings").font(.system(size: 22, weight: .bold))
-                    Text("Pick what you want to prepare").font(.system(size: 12)).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.composing = true; model.selection = nil } } label: {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .bold))
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(model.composing ? AnyShapeStyle(accent) : AnyShapeStyle(Color.primary.opacity(0.07))))
-                        .foregroundStyle(model.composing ? Color.white : Color.primary)
-                }
-                .buttonStyle(.plain).help("New appointment (⌘N)")
-                .keyboardShortcut("n", modifiers: .command)
-                Button { withAnimation { model.refresh() } } label: {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(Color.primary.opacity(0.07)))
-                }
-                .buttonStyle(.plain).help("Reload calendar")
-            }
-            .padding(.horizontal, 18).padding(.top, 44).padding(.bottom, 10)
+            SectionTabs(selection: $model.tab, items: [
+                .init(tag: .meetings, title: "Meetings", detail: model.meetings.isEmpty ? "Next 7 days" : "\(model.meetings.count) coming up", symbol: "calendar", color: Look.violet),
+                .init(tag: .notes, title: "Notes", detail: recorder.state == .running ? "Live now" : archive.records.isEmpty ? "None yet" : "\(archive.records.count) saved", symbol: "waveform", color: Look.pink),
+            ])
+            .padding(.horizontal, 12).padding(.top, 42).padding(.bottom, 12)
+            KeychainBanner().padding(.horizontal, 12).padding(.bottom, 4)
+            if model.tab == .notes { notesList } else { meetingsHead; meetingsList; chatBox.padding(12) }
+        }
+    }
 
+    private var meetingsHead: some View {
+        HStack(spacing: 8) {
+            Text("Pick what to prepare").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            Spacer()
+            Button { withAnimation { model.refresh() } } label: {
+                Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                    .frame(width: 26, height: 26).background(Circle().fill(Look.tint.opacity(0.10))).contentShape(Circle())
+            }
+            .buttonStyle(.plain).help("Reload calendar").accessibilityLabel("Reload calendar")
+            Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.composing = true; model.selection = nil; model.openRecord = nil } } label: {
+                Label("New", systemImage: "plus").font(.system(size: 11.5, weight: .semibold))
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .background(Capsule().fill(model.composing ? AnyShapeStyle(Look.accent) : AnyShapeStyle(Look.tint.opacity(0.10))))
+                    .foregroundStyle(model.composing ? Color.white : Color.primary).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).help("New appointment (⌘N)")
+            .keyboardShortcut("n", modifiers: .command)
+        }
+        .padding(.leading, 20).padding(.trailing, 14)
+    }
+
+    private var notesList: some View {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        let found = q.isEmpty ? archive.records : archive.records.filter { r in
+            ([r.title, r.notes, r.summary?.plainText(title: "", date: "") ?? ""] + r.people).contains { $0.localizedCaseInsensitiveContains(q) }
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation { model.openRecord = nil } } label: {
+                HStack(spacing: 11) {
+                    IconTile(symbol: recorder.state == .running ? "record.circle" : "mic.fill", color: recorder.state == .running ? .red : Look.orange, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(recorder.state == .running ? recorder.title : "Take notes").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(recorder.state == .running ? "Live transcript" : "Start and how it works").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 10).padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Look.tint.opacity(model.openRecord == nil ? 0.15 : 0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Look.shine, lineWidth: 1).opacity(model.openRecord == nil ? 0.6 : 0))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).padding(.horizontal, 10)
+            if archive.records.count > 3 {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(.secondary)
+                    TextField("Search notes", text: $search).textFieldStyle(.plain).font(.system(size: 13))
+                }
+                .padding(.horizontal, 11).padding(.vertical, 8)
+                .background(Capsule().fill(Look.tint.opacity(0.09))).padding(.horizontal, 12)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(found.prefix(200)) { recordRow($0) }
+                    if archive.records.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "text.quote").font(.system(size: 30, weight: .medium)).foregroundStyle(Look.shine)
+                            Text("No notes yet").font(.system(size: 13, weight: .semibold))
+                            Text("After a meeting, the summary and your tasks are here.").font(.system(size: 11.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: 210).frame(maxWidth: .infinity).padding(.top, 44)
+                    } else if found.isEmpty {
+                        Text("Nothing found").font(.system(size: 12)).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 30)
+                    }
+                }
+                .padding(.bottom, 12)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private var meetingsList: some View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     if let appts = model.appointments, !appts.pending.isEmpty {
@@ -673,7 +754,7 @@ struct MeetingPrepView: View {
                     }
                     if model.meetings.isEmpty {
                         VStack(spacing: 8) {
-                            Image(systemName: "calendar").font(.system(size: 28)).foregroundStyle(.tertiary)
+                            Image(systemName: "calendar").font(.system(size: 28)).foregroundStyle(Look.faint)
                             Text("No meetings in the next 7 days").font(.system(size: 12)).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 40)
@@ -681,8 +762,6 @@ struct MeetingPrepView: View {
                 }
                 .padding(.bottom, 12)
             }
-            chatBox.padding(12)
-        }
     }
 
     private var dayGroups: [(String, [MeetingInfo])] {
@@ -701,7 +780,7 @@ struct MeetingPrepView: View {
         let on = model.selection == m.id
         let hover = hovered == m.id
         let ready = model.briefs[m.id] != nil
-        return Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.composing = false; model.selection = m.id } } label: {
+        return Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.composing = false; model.openRecord = nil; model.selection = m.id } } label: {
             HStack(spacing: 12) {
                 VStack(spacing: 1) {
                     Text(m.start.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
@@ -713,7 +792,7 @@ struct MeetingPrepView: View {
                 .frame(width: 54)
                 .padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(on ? AnyShapeStyle(accent.opacity(0.25)) : AnyShapeStyle(Color.primary.opacity(0.06))))
+                    .fill(on ? AnyShapeStyle(Look.accent.opacity(0.25)) : AnyShapeStyle(Look.tint.opacity(0.06))))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(m.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     HStack(spacing: 4) {
@@ -729,7 +808,7 @@ struct MeetingPrepView: View {
                 if model.working.contains(m.id) {
                     ProgressView().controlSize(.small)
                 } else if ready {
-                    Image(systemName: "checkmark.seal.fill").font(.system(size: 15)).foregroundStyle(accent)
+                    Image(systemName: "checkmark.seal.fill").font(.system(size: 15)).foregroundStyle(Look.shine)
                 } else if hover {
                     Image(systemName: "sparkles").font(.system(size: 12)).foregroundStyle(.secondary).transition(.opacity)
                 }
@@ -737,17 +816,38 @@ struct MeetingPrepView: View {
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.primary.opacity(on ? 0.10 : hover ? 0.05 : 0))
+                    .fill(Look.tint.opacity(on ? 0.15 : hover ? 0.05 : 0))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(accent, lineWidth: 1).opacity(on ? 0.7 : 0)
+                    .strokeBorder(Look.shine, lineWidth: 1).opacity(on ? 0.7 : 0)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 10)
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovered = h ? m.id : (hovered == m.id ? nil : hovered) } }
+    }
+
+    private func recordRow(_ r: MeetingRecord) -> some View {
+        let on = model.openRecord == r.id
+        return Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.composing = false; model.openRecord = r.id } } label: {
+            HStack(spacing: 12) {
+                IconTile(symbol: "waveform", color: Look.pink, size: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(r.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(r.start.formatted(.dateTime.day().month(.abbreviated).hour().minute())).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if recorder.writing.contains(r.id) { ProgressView().controlSize(.small) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Look.tint.opacity(on ? 0.15 : hovered == r.id ? 0.05 : 0)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Look.shine, lineWidth: 1).opacity(on ? 0.7 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 10)
+        .onHover { h in hovered = h ? r.id : (hovered == r.id ? nil : hovered) }
     }
 
     private var chatBox: some View {
@@ -784,7 +884,7 @@ struct MeetingPrepView: View {
                 Button { model.startPairing() } label: {
                     Text(model.pairing ? "Waiting for “attachbar”…" : "Connect").frame(maxWidth: .infinity)
                 }
-                .controlSize(.regular).disabled(model.pairing)
+                .buttonStyle(SoftButton()).disabled(model.pairing)
             }
             if !model.chatStatus.isEmpty {
                 Text(model.chatStatus).font(.system(size: 10)).foregroundStyle(model.sendingPaused ? .orange : .secondary).lineLimit(3)
@@ -794,7 +894,7 @@ struct MeetingPrepView: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.05)))
+        .background(CardSurface(radius: 14))
     }
 
     // MARK: Rechts
@@ -804,6 +904,13 @@ struct MeetingPrepView: View {
         if model.composing {
             NewAppointmentView(model: model) { withAnimation { model.composing = false } }
                 .transition(.opacity)
+        } else if model.tab == .notes, let id = model.openRecord, let r = archive.records.first(where: { $0.id == id }) {
+            MeetingRecordView(record: r, recorder: recorder, addReminder: { t in
+                do { try model.assistant.calendar.addReminder(t.what + (t.due.isEmpty ? "" : " (\(t.due))"), notes: r.title); return nil } catch { return error.localizedDescription }
+            }, onDelete: { archive.delete(id); model.openRecord = nil })
+            .id(id)
+        } else if model.tab == .notes {
+            NotesHomeView(recorder: recorder, settings: model.assistant.settings, openSettings: openVoiceSettings)
         } else if let id = model.selection, let m = model.meetings.first(where: { $0.id == id }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -815,6 +922,7 @@ struct MeetingPrepView: View {
                     } else {
                         emptyState(m)
                     }
+                    OwnNotesBox(meetingID: m.id)
                     if let e = model.error {
                         Label(e, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange)
                     }
@@ -827,7 +935,7 @@ struct MeetingPrepView: View {
             .transition(.opacity)
         } else {
             VStack(spacing: 10) {
-                Image(systemName: "calendar.badge.clock").font(.system(size: 40)).foregroundStyle(accent)
+                Image(systemName: "calendar.badge.clock").font(.system(size: 40)).foregroundStyle(Look.shine)
                 Text("Choose a meeting").font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
             }
         }
@@ -855,18 +963,23 @@ struct MeetingPrepView: View {
                     }
                 }
                 Spacer(minLength: 12)
+                if DictationController.isSupported {
+                    Button { Task { await recorder.start(m) } } label: { Label("Take notes", systemImage: "waveform") }
+                        .buttonStyle(SoftButton()).disabled(recorder.state == .running || recorder.state == .summarizing)
+                        .help("Writes down what is said, on this Mac. Tell the others first.")
+                }
                 if let link = m.joinLink {
                     Button { NSWorkspace.shared.open(link) } label: { Label("Join", systemImage: "video.fill") }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(SoftButton())
                 }
                 if model.briefs[m.id] != nil {
                     Button { Task { await model.prepare(m) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                        .buttonStyle(.bordered).disabled(model.working.contains(m.id))
+                        .buttonStyle(SoftButton()).disabled(model.working.contains(m.id))
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(model.briefs[m.id]?.plainText(for: m) ?? "", forType: .string)
                     } label: { Label("Copy", systemImage: "doc.on.doc") }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(SoftButton())
                 }
             }
             .controlSize(.regular)
@@ -877,19 +990,19 @@ struct MeetingPrepView: View {
         Label(text, systemImage: symbol)
             .font(.system(size: 11, weight: .medium))
             .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
+            .background(Capsule().fill(Look.tint.opacity(0.07)))
             .foregroundStyle(.secondary)
     }
 
     private func avatar(_ p: MeetingInfo.Person, _ i: Int) -> some View {
         let source = p.name.isEmpty ? p.email : p.name
         let initials = source.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
-        let colors = [Glow.colors[0], Glow.colors[2], Glow.colors[3], Glow.colors[4], Color.teal, Color.indigo]
+        let colors = [Look.violet, Look.blue, Look.pink, Look.orange, Look.teal, Color.indigo]
         return Text(initials.isEmpty ? "?" : initials)
             .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
             .frame(width: 26, height: 26)
             .background(Circle().fill(colors[abs(source.hashValue) % colors.count]))
-            .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
+            .overlay(Circle().strokeBorder(Look.base, lineWidth: 2))
             .help(p.name.isEmpty ? p.email : "\(p.name) · \(p.email)")
     }
 
@@ -912,12 +1025,12 @@ struct MeetingPrepView: View {
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 20).padding(.vertical, 11)
-                .background(Capsule().fill(accent))
+                .background(Capsule().fill(Look.accent))
                 .shadow(color: Glow.colors[0].opacity(0.4), radius: 10, y: 3)
             }
             .buttonStyle(.plain)
             Text("Summary, latest status, open points, topics and questions. About 5 seconds.")
-                .font(.system(size: 11)).foregroundStyle(.tertiary)
+                .font(.system(size: 11)).foregroundStyle(Look.faint)
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -928,11 +1041,11 @@ struct MeetingPrepView: View {
         Label(title, systemImage: symbol)
             .font(.system(size: 11.5, weight: .medium))
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Look.tint.opacity(0.06)))
     }
 
     private var loading: some View {
-        TimelineView(.animation) { t in
+        TimelineView(.animation(paused: !windowVisible)) { t in
             let angle = t.date.timeIntervalSinceReferenceDate * 240
             HStack(spacing: 14) {
                 Circle().trim(from: 0, to: 0.7)
@@ -948,19 +1061,16 @@ struct MeetingPrepView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(card)
         }
+        .background(WindowVisibility(visible: $windowVisible))
     }
 
-    private var card: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(Color.primary.opacity(0.045))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
-    }
+    private var card: some View { CardSurface() }
 
     private func brief(_ b: MeetingBrief, _ m: MeetingInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             // Kurzfassung hervorgehoben
             HStack(alignment: .top, spacing: 12) {
-                RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 4)
+                RoundedRectangle(cornerRadius: 2).fill(Look.accent).frame(width: 4)
                 Text(b.summary).font(.system(size: 14.5)).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 Spacer(minLength: 0)
@@ -970,14 +1080,14 @@ struct MeetingPrepView: View {
             .background(card)
             section("Latest status", "clock.arrow.circlepath", .blue, b.status.map { ($0.text, $0.source) })
             section("Open points", "exclamationmark.circle.fill", .orange, b.open.map { ($0.text, $0.source) })
-            section("Bring up", "bubble.left.and.bubble.right.fill", Glow.colors[0], b.topics.map { ($0.text, $0.source) })
+            section("Bring up", "bubble.left.and.bubble.right.fill", Look.violetText, b.topics.map { ($0.text, $0.source) })
             section("Questions to ask", "questionmark.circle.fill", .teal, b.questions.map { ($0, "") })
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(accent)
+                Image(systemName: "checkmark.seal.fill").foregroundStyle(Look.shine)
                 Text("Prepared \(b.generatedAt.formatted(date: .abbreviated, time: .shortened))"
                      + (b.sources.isEmpty ? " · no matching mails or files" : " · \(b.sources.count) source\(b.sources.count == 1 ? "" : "s")"))
             }
-            .font(.system(size: 11)).foregroundStyle(.tertiary)
+            .font(.system(size: 11)).foregroundStyle(Look.faint)
             .help(b.sources.joined(separator: "\n"))
         }
     }
@@ -996,7 +1106,7 @@ struct MeetingPrepView: View {
                             Text(item.0).font(.system(size: 13)).lineSpacing(2)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             if !item.1.isEmpty {
-                                Text(item.1).font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
+                                Text(item.1).font(.system(size: 10.5)).foregroundStyle(Look.faint).lineLimit(1)
                             }
                         }
                     }

@@ -41,6 +41,30 @@ public enum MailMatch {
         s.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
+    /// Is the newest incoming mail of this conversation the one being replied to? `newest`: text of the top quoted mail.
+    public static func isNewest(_ c: Conversation, quoted newest: String) -> Bool {
+        guard let last = c.messages.last(where: { !$0.isFromMe }) else { return false }
+        let start = Array(squash(String(last.text.prefix(200)))), quote = squash(String(newest.prefix(1500)))
+        if start.count < 40 { return !start.isEmpty && quote.hasPrefix(String(start)) }
+        return [0, 15, 30, 45].contains { start.count >= $0 + 40 && quote.contains(String(start[$0..<($0 + 40)])) }
+    }
+
+    /// Older mails from the quoted history that the conversation does not have yet, put in front.
+    public static func merged(_ known: [InboxMessage], history: [InboxMessage], limit: Int = 8) -> [InboxMessage] {
+        let have = known.map { squash(String($0.text.prefix(400))) }
+        let first = known.first?.date ?? .distantFuture
+        let older = history.filter { m in
+            let t = squash(String(m.text.prefix(200)))
+            guard t.count >= 8 else { return false }
+            return !have.contains { $0.hasPrefix(String(t.prefix(40))) || (!$0.isEmpty && t.hasPrefix(String($0.prefix(40)))) }
+        }
+        // Zitate ohne brauchbares Datum liegen vor den bekannten Mails
+        let placed = older.map { m in
+            m.date < first ? m : InboxMessage(id: m.id, sender: m.sender, text: m.text, date: first.addingTimeInterval(-60), isFromMe: m.isFromMe)
+        }
+        return Array((placed + known).suffix(limit))
+    }
+
     /// The conversation this reply belongs to, or nil if it is not clear.
     public static func best(in conversations: [Conversation], header: Header, original: String) -> Conversation? {
         let mails = conversations.filter { $0.channel == .mail }

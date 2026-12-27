@@ -27,7 +27,7 @@ enum MessageSources {
         private let tmp: URL
 
         init?(copyOf url: URL) {
-            tmp = FileManager.default.temporaryDirectory.appendingPathComponent("attachbar-\(UUID().uuidString)")
+            tmp = FileManager.default.temporaryDirectory.appendingPathComponent("attachbar-\(getpid())-\(UUID().uuidString)")
             do {
                 try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
@@ -51,6 +51,23 @@ enum MessageSources {
         deinit {
             sqlite3_close(db)
             try? FileManager.default.removeItem(at: tmp)
+        }
+
+        /// Beim Start: Kopien früherer Läufe löschen (Absturz, erzwungenes Beenden). Kopien laufender Prozesse bleiben.
+        static func removeStaleCopies() {
+            let dir = FileManager.default.temporaryDirectory
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
+                guard let pid = TempCopies.owner(of: name) else { continue }
+                if pid == 0 || kill(pid, 0) != 0 && errno == ESRCH { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+            }
+        }
+
+        /// Beim Beenden: alle Kopien dieses Prozesses löschen (gemerkte Verbindungen laufen sonst nicht durch deinit).
+        static func removeOwnCopies() {
+            let dir = FileManager.default.temporaryDirectory
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where TempCopies.owner(of: name) == getpid() {
+                try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+            }
         }
 
         func columns(_ table: String) -> Set<String> {
@@ -242,8 +259,13 @@ enum MessageSources {
             """, [since])
         let muted = mutedJIDs(db)
         let lids = lidPhones()
+        let people = groupPeople(db, lids: lids, names: names)
+        let myName = NSFullUserName(), given = myName.split(separator: " ").map(String.init)
+        // Antwort auf eine bestimmte Nachricht: auf eine eigene oder auf die von jemand anderem?
+        let quotes = db.columns("ZWAMESSAGE").contains("ZPARENTMESSAGE")
         // Bilder: Pfad der Datei (falls heruntergeladen) und des Vorschaubilds
         let mediaCols = db.columns("ZWAMEDIAITEM")
+        let memberJID = db.columns("ZWAGROUPMEMBER").contains("ZMEMBERJID") ? "IFNULL(gm.ZMEMBERJID,'')" : "''"
         let media: (columns: String, join: String) = db.columns("ZWAMESSAGE").contains("ZMEDIAITEM") && mediaCols.contains("ZMEDIALOCALPATH")
             ? ("IFNULL(mi.ZMEDIALOCALPATH,''), " + (mediaCols.contains("ZTHUMBNAILLOCALPATH") ? "IFNULL(mi.ZTHUMBNAILLOCALPATH,'')" : "''"),
                "LEFT JOIN ZWAMEDIAITEM mi ON mi.Z_PK = m.ZMEDIAITEM")
@@ -255,8 +277,10 @@ enum MessageSources {
             let isGroup = jid.hasSuffix("@g.us") || int(s[3]) == 1
             let msgs = db.rows("""
                 SELECT m.Z_PK, IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE, IFNULL(m.ZISFROMME,0), IFNULL(m.ZMESSAGETYPE,0),
-                       IFNULL(gm.ZCONTACTNAME,''), IFNULL(m.ZFROMJID,''), \(media.columns)
+                       IFNULL(gm.ZCONTACTNAME,''), IFNULL(m.ZFROMJID,''), \(media.columns),
+                       \(quotes ? "pm.ZISFROMME" : "NULL"), \(memberJID)
                 FROM ZWAMESSAGE m LEFT JOIN ZWAGROUPMEMBER gm ON gm.Z_PK = m.ZGROUPMEMBER \(media.join)
+                \(quotes ? "LEFT JOIN ZWAMESSAGE pm ON pm.Z_PK = m.ZPARENTMESSAGE" : "")
                 WHERE m.ZCHATSESSION = ? ORDER BY m.ZMESSAGEDATE DESC LIMIT 25
                 """, [pk]).reversed().compactMap { r -> InboxMessage? in
                     var text = str(r[1]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -268,11 +292,20 @@ enum MessageSources {
                     if !me, sender.isEmpty, isGroup {
                         let from = str(r[6])
                         if let number = from.hasSuffix("@lid") ? lids[from] : phone(fromJID: from) { sender = names.name(for: number) ?? "" }
+                        if sender.isEmpty { sender = people.names[digits(str(r[10]))] ?? people.names[digits(from)] ?? "" }
                     }
                     let image = type == 1 || type == 15 ? imagePath(whatsApp: [str(r[7]), str(r[8])]) : nil
-                    return InboxMessage(id: "\(int(r[0]))", sender: sender, text: text,
-                                        date: Date(timeIntervalSinceReferenceDate: double(r[2])), isFromMe: me,
-                                        imagePath: image)
+                    // "@2106…" -> "@Mia": wer gemeint ist, steht in der Datenbank nur als Kennung
+                    let mention = Addressing.resolve(text, myIDs: people.mine, myName: myName) { people.names[$0] }
+                    var m = InboxMessage(id: "\(int(r[0]))", sender: sender, text: mention?.text ?? text,
+                                         date: Date(timeIntervalSinceReferenceDate: double(r[2])), isFromMe: me,
+                                         imagePath: image)
+                    m.screenParts = mention?.parts
+                    if isGroup, !me {
+                        m.addressed = mention?.target ?? Addressing.mention(m.text, myNames: given)
+                        if m.addressed == nil, mention == nil, let parent = r[9] { m.addressed = int(parent) != 0 ? .me : .other }
+                    }
+                    return m
                 }
             guard !msgs.isEmpty else { continue }
             let own = db.rows("""
@@ -288,6 +321,36 @@ enum MessageSources {
                                     muted: int(s[4]) != 0 || muted.contains(jid)))
         }
         return out
+    }
+
+    /// "2106…@lid", "49176…:12@s.whatsapp.net" -> nur die Ziffern der Kennung.
+    static func digits(_ jid: String) -> String {
+        String((jid.split(separator: "@").first ?? "").prefix { $0 != ":" }.filter(\.isNumber))
+    }
+
+    /// Kennungen in Gruppen -> Name, und welche davon die eigenen sind. Gespeicherte Kontakte gehen vor, sonst der
+    /// Name, den sich jemand in WhatsApp selbst gegeben hat.
+    static func groupPeople(_ db: DB, lids: [String: String], names: ContactNames) -> (names: [String: String], mine: Set<String>) {
+        var out: [String: String] = [:]
+        let push = db.columns("ZWAPROFILEPUSHNAME")
+        if push.isSuperset(of: ["ZJID", "ZPUSHNAME"]) {
+            for r in db.rows("SELECT ZJID, ZPUSHNAME FROM ZWAPROFILEPUSHNAME WHERE ZJID IS NOT NULL AND ZPUSHNAME IS NOT NULL") {
+                let n = clean(str(r[1]))
+                if !n.isEmpty { out[digits(str(r[0]))] = n }
+            }
+        }
+        if db.columns("ZWAGROUPMEMBER").isSuperset(of: ["ZMEMBERJID", "ZCONTACTNAME"]) {
+            for r in db.rows("SELECT DISTINCT ZMEMBERJID, ZCONTACTNAME FROM ZWAGROUPMEMBER WHERE ZMEMBERJID IS NOT NULL AND ZCONTACTNAME IS NOT NULL") {
+                let n = clean(str(r[1]))
+                if n.contains(where: \.isLetter) { out[digits(str(r[0]))] = n }
+            }
+        }
+        var mine = Set(names.myNumbers.map { $0.filter(\.isNumber) }.filter { $0.count >= 8 })
+        for (lid, number) in lids {
+            if let n = names.name(for: number) { out[digits(lid)] = n; out[digits(number)] = n }
+            if names.isMine(number) { mine.insert(digits(lid)); mine.insert(digits(number)) }
+        }
+        return (out, mine)
     }
 
     /// Neueste Nachrichten eines WhatsApp-Chats (für die Assistentin im Chat mit sich selbst), älteste zuerst.
@@ -494,11 +557,21 @@ final class ContactNames: @unchecked Sendable {
     private var byKey: [String: String] = [:]
     /// Alle Kontakte mit Mail-Adresse oder Telefonnummer (für die Empfänger-Auswahl).
     private(set) var entries: [(name: String, value: String, isEmail: Bool)] = []
+    /// Eigene Nummern aus der eigenen Kontaktkarte.
+    private(set) var myNumbers: [String] = []
+
+    func isMine(_ number: String) -> Bool {
+        let n = Self.normalize(number)
+        return n.count >= 8 && myNumbers.contains { Self.normalize($0) == n }
+    }
 
     init() {
         guard CNContactStore.authorizationStatus(for: .contacts) == .authorized else { return }
         let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactPhoneNumbersKey, CNContactEmailAddressesKey,
                     CNContactOrganizationNameKey] as [CNKeyDescriptor]
+        if let me = try? CNContactStore().unifiedMeContactWithKeys(toFetch: [CNContactPhoneNumbersKey as CNKeyDescriptor]) {
+            myNumbers = me.phoneNumbers.map(\.value.stringValue)
+        }
         let req = CNContactFetchRequest(keysToFetch: keys)
         try? CNContactStore().enumerateContacts(with: req) { c, _ in
             let name = [c.givenName, c.familyName].filter { !$0.isEmpty }.joined(separator: " ")

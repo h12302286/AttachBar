@@ -479,7 +479,8 @@ public enum CompletionPrompt {
 
     public static func user(text: String, app: String, window: String, field: String = "", agenda: String = "", screen: String = "",
                             recent: String = "", memory: String = "", examples: String = "", dates: String = "",
-                            context: [AssistantSnippet], mail: Bool = false, now: Date = Date()) -> String {
+                            context: [AssistantSnippet], mail: Bool = false, now: Date = Date(), small: Bool = false) -> String {
+        if small { return SmallPrompt.completion(text: text, agenda: agenda, screen: screen, recent: recent, memory: memory, dates: dates, context: context) }
         let df = DateFormatter()
         df.locale = Locale(identifier: "de_DE")
         df.dateFormat = "EEE d. MMM yyyy HH:mm"

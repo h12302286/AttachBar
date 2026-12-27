@@ -17,30 +17,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var translateObserver: AnyCancellable?
     private lazy var rewriter = Rewriter(assistant: assistant)
     private var rewriteObserver: AnyCancellable?
+    private var chatsObserver: AnyCancellable?
     private lazy var inbox = InboxWindowController(assistant: assistant)
     private lazy var meetingPrep = MeetingPrepController(assistant: assistant)
-    private lazy var meetingsWindow = MeetingPrepWindowController(controller: meetingPrep)
+    private lazy var recorder: MeetingRecorder = {
+        let r = MeetingRecorder(assistant: assistant)
+        r.prep = meetingPrep
+        r.onFinished = { [weak self] rec in
+            guard let self else { return }
+            self.meetingPrep.composing = false
+            self.meetingPrep.tab = .notes
+            self.meetingPrep.openRecord = rec.id
+            self.meetingsWindow.show()
+        }
+        return r
+    }()
+    private lazy var dictation = DictationController(assistant: assistant)
+    private var dictationObserver: AnyCancellable?
+    private lazy var meetingsWindow: MeetingPrepWindowController = {
+        let w = MeetingPrepWindowController(controller: meetingPrep, recorder: recorder)
+        w.openVoiceSettings = { [weak self] in
+            guard let self else { return }
+            self.settingsWindow.show(indexer: self.indexer, assistant: self.assistant, page: .voice)
+        }
+        return w
+    }()
     private var connector: ConnectorServer?
+    private var connectorObserver: AnyCancellable?
+    private var keychainObserver: NSObjectProtocol?
     private var connectorTools: ConnectorTools?
     private var iconTimer: Timer?
     private var assistantTimer: Timer?
     private var prepareTimer: Timer?
+    private var screenObserver: Any?
     private var chatTimer: Timer?
     private var previewKeep: [AnyObject] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Schlüssel einmal im Hintergrund laden (ein Schlüsselbund-Dialog darf die Oberfläche nicht blockieren)
-        DispatchQueue.global(qos: .userInitiated).async { Keychain.warmUp(["google-api-key", "anthropic-api-key"]) }
-        if AppSettings.shared.assistantUseMail { MailIndex.shared.warm() }
-        MessageSources.warmLinkSearch()
+        try? AppSettings.prepareSupportDir()
+        // Nach einem Update fragt macOS einmal nach dem Schlüsselbund (im Hintergrund, die Oberfläche läuft weiter)
+        if Keychain.isLocked { Keychain.unlock() }
+        keychainObserver = NotificationCenter.default.addObserver(forName: Keychain.didUnlock, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { 
+                self?.settings.objectWillChange.send()
+                self?.assistant.resetProvider()
+                self?.inbox.controller.forgetSuggestions()
+            }
+        }
+        screenObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Keychain.screenUnlocked() }
+        }
+        MessageSources.DB.removeStaleCopies()
+        // Das Installationsskript und die Abmeldung beenden per Signal: auch dann sichern und aufräumen
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { NSApp.terminate(nil) }
+        term.resume()
+        termSource = term
         statusItem = StatusItemController()
         statusItem.onOpenSettings = { [weak self] in
             guard let self else { return }
             self.settingsWindow.show(indexer: self.indexer, assistant: self.assistant)
         }
         statusItem.onOpenBar = { [weak self] in self?.picker.toggle() }
+        AppWindows.shared.openMeetings = { [weak self] in self?.meetingsWindow.show() }
+        AppWindows.shared.openInbox = { [weak self] in self?.inbox.show() }
+        AppWindows.shared.openSettings = { [weak self] in self.map { $0.settingsWindow.show(indexer: $0.indexer, assistant: $0.assistant) } }
         statusItem.onOpenInbox = { [weak self] in self?.inbox.show() }
         statusItem.onOpenMeetings = { [weak self] in self?.meetingsWindow.show() }
+        statusItem.onNotes = { [weak self] in self?.recorder.toggle() }
         statusItem.statusProvider = { [weak self] in self?.assistant.state.status ?? "" }
 
         // Einrichtung: beim ersten Start (oder wenn sie nie abgeschlossen wurde) und über das Menü
@@ -49,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setup.onProviderChange = { [weak self] in self?.assistant.resetProvider() }
         setup.onFinish = { [weak self] in
             guard let self else { return }
+            self.startReading()
             if self.settings.prepareReplies { self.inbox.controller.prepareInBackground() }
         }
         statusItem.onOpenSetup = { SetupWindowController.shared.show(step: .welcome) }
@@ -58,21 +105,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         ChromeExtensionCleanup.run()
-        indexer.start()
+        if settings.setupDone { startReading() }
         assistant.isBlocked = { [weak self] in
             guard let self else { return true }
-            return self.picker.isVisible
+            return self.picker.isVisible || self.dictation.isActive
         }
-        if settings.assistantEnabled { assistant.requestAccessIfNeeded() }
         assistant.activity.start()
         assistant.longMemory.start(activity: assistant.activity)
 
         // Claude-Connector: lokaler Socket für "AttachBar --mcp" (aus der Claude-App)
-        if settings.claudeConnector {
-            let tools = ConnectorTools(inbox: inbox, memory: assistant.longMemory)
-            connectorTools = tools
-            connector = ConnectorServer { data in await tools.handle(data) }
-            connector?.start()
+        // Nur wenn eingeschaltet: Wer AttachBar starten kann, könnte darüber sonst Chats lesen
+        connectorObserver = settings.$claudeConnector.removeDuplicates().sink { [weak self] on in
+            MainActor.assumeIsolated { self?.setConnector(on) }
         }
 
         // Kürzel je Werkzeug (frei wählbar im Menüleisten-Panel und in den Einstellungen)
@@ -81,6 +125,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Übersetzen und Verbessern sind an- und abschaltbar ohne Neustart
         translateObserver = settings.$translateEnabled.removeDuplicates().dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.registerShortcuts() }
+        }
+        chatsObserver = settings.$chatsEnabled.removeDuplicates().dropFirst().sink { [weak self] on in
+            DispatchQueue.main.async { self?.inbox.controller.chatsSwitched(on) }
         }
         rewriteObserver = settings.$rewriteEnabled.removeDuplicates().dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.registerShortcuts() }
@@ -93,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      messages: [InboxMessage(id: "1", sender: "Me", text: "kommst du heute noch vorbei?", date: now.addingTimeInterval(-600), isFromMe: true),
                                                 InboxMessage(id: "2", sender: "Sam", text: "lass morgen bin grad beschäftigt", date: now, isFromMe: false)],
                                      ownHistory: ["kommst du heute noch vorbei?", "alles klar bis später", "haha ja passt"])
-                let tone = ToneProfile.build(from: c.ownHistory)
+                let tone = ToneProfile.build(for: c)
                 let user = InboxPrompt.user(c, tone: tone, myName: "Me", agenda: "", availability: "", memory: "")
                 let studio: AssistantLLM? = self.settings.googleAPIKey.map { GeminiClient(apiKey: $0, model: GeminiClient.defaultModel, vertex: false) }
                 for (label, llm) in [("smart", self.assistant.makeSmartLLM()), ("fast", self.assistant.makeLLM()), ("ai-studio", studio)] {
@@ -120,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if rec { ShortcutStore.shared.record(.meetings) }
                 let noop = {}
                 let view = MenuPanel(model: self.statusItem.model, settings: self.settings,
-                                     act: MenuActions(settings: noop, setup: noop, picker: noop, inbox: noop, meetings: noop, grant: noop, quit: noop))
+                                     act: MenuActions(settings: noop, setup: noop, picker: noop, inbox: noop, meetings: noop, notes: noop, grant: noop, quit: noop))
                     .background(Color(nsColor: .windowBackgroundColor))
                 let host = NSHostingView(rootView: view)
                 host.frame = NSRect(origin: .zero, size: host.fittingSize)
@@ -134,6 +181,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
                 }
                 ShortcutStore.shared.stopRecording()
+                exit(0)
+            }
+        }
+        // Fenster als Bild, ohne es auf dem Bildschirm zu zeigen: --window-snapshot <png> inbox|settings|setup [Seite]; Inbox nur mit --demo
+        if let i = CommandLine.arguments.firstIndex(of: "--window-snapshot"), i + 2 < CommandLine.arguments.count {
+            let out = CommandLine.arguments[i + 1], what = CommandLine.arguments[i + 2]
+            let page = i + 3 < CommandLine.arguments.count ? CommandLine.arguments[i + 3] : ""
+            Task { @MainActor in
+                var size = NSSize(width: 1120, height: 740)
+                let view: AnyView
+                switch what {
+                case "settings":
+                    size = NSSize(width: 780, height: 900)
+                    let nav = SettingsNavigation()
+                    nav.page = SettingsPage(rawValue: page) ?? .general
+                    view = AnyView(SettingsView(indexer: self.indexer, assistant: self.assistant, assistantState: self.assistant.state, nav: nav))
+                case "setup":
+                    size = NSSize(width: 760, height: 620)
+                    view = AnyView(SetupView(model: SetupWindowController.shared.model))
+                default:
+                    guard DemoData.isOn else { exit(1) }
+                    view = AnyView(InboxView(model: self.inbox.controller))
+                    await self.inbox.controller.reload()
+                    if page == "followup" { self.inbox.controller.select(self.inbox.controller.followUps.first?.id) }
+                }
+                let host = NSHostingView(rootView: view)
+                host.frame = NSRect(origin: .zero, size: size)
+                let w = NSWindow(contentRect: NSRect(x: -6000, y: -6000, width: size.width, height: size.height), styleMask: [.borderless], backing: .buffered, defer: false)
+                w.appearance = NSAppearance(named: .darkAqua)
+                w.contentView = host
+                w.orderBack(nil)
+                try? await Task.sleep(for: .seconds(2.5))
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                }
                 exit(0)
             }
         }
@@ -182,15 +265,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 guard let llm = self.assistant.makeSmartLLM() ?? self.assistant.makeLLM() else { print("no model"); exit(1) }
                 let started = Date()
-                let raw = try? await llm.complete(system: RewritePrompt.system(wantsVariants: text.count <= RewritePrompt.variantLimit),
-                                                  user: RewritePrompt.user(text: text, app: "Preview"),
-                                                  schema: RewritePrompt.schema, maxTokens: RewritePrompt.maxTokens(for: text))
+                var problem = "no result"
+                var found: RewriteResult?
+                do { found = try await llm.rewrite(text, app: "Preview") } catch { problem = error.localizedDescription }
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
-                if let r = raw.flatMap({ RewritePrompt.parse($0, original: text) }) {
+                if let r = found {
                     print("[\(r.language), \(ms) ms, \(TextDiff.changedWords(old: text, new: r.improved)) changed words]\nIMPROVED:\n\(r.improved)\nCORRECTED:\n\(r.corrected)")
                     for v in r.variants { print("\(v.label.uppercased()):\n\(v.text)") }
                     print("NOTES: \(r.notes.joined(separator: " | "))")
-                } else { print("FAILED \(raw ?? "nil")") }
+                } else { print("FAILED \(problem)") }
                 exit(0)
             }
         }
@@ -200,8 +283,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 translation: "die Unumkehrbarkeit", alternatives: ["die Irreversibilität", "die Unwiederbringlichkeit"],
                 synonyms: ["irreversibility", "permanence", "finality"], meaning: "dass ein Schaden nicht mehr rückgängig zu machen ist",
                 example: "The irremediability of the damage made the decision urgent.") : nil
-            translator.preview(text: "irremediability", context: "Rank risks by scale, scope and irremediability.",
+            // --word <Wort>: ohne Satz drumherum, wie in Apps, die ihn nicht verraten
+            let word = CommandLine.arguments.firstIndex(of: "--word").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
+            translator.preview(text: word ?? "irremediability", context: word == nil ? "Rank risks by scale, scope and irremediability." : "",
                                rect: CGRect(x: s.midX - 60, y: s.midY + 100, width: 120, height: 18), canned: canned)
+            // --to <Sprache>: wie im Menü der Karte gewählt
+            if let to = CommandLine.arguments.firstIndex(of: "--to").flatMap({ CommandLine.arguments.dropFirst($0 + 1).first }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.translator.pick(to, target: true) }
+            }
         }
         // Diagnose: --latency-debug misst Laden (Chats, Apple Mail, Outlook) und eine Antwort für den neuesten offenen
         // Chat (nur Zeiten und Anzahl, keine Inhalte; nichts wird gesendet)
@@ -233,7 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let again = await ctrl.chatPeek(screen: screen, window: "WhatsApp")
                 print("Zweites Mal (vorbereitet): \(ms(t)) ms, schon fertig: \(again?.items != nil)")
                 exit(0)
-                let tone = ToneProfile.build(from: c.ownHistory)
+                let tone = ToneProfile.build(for: c)
                 let user = InboxPrompt.user(c, tone: tone, myName: NSFullUserName(), agenda: "", availability: "", memory: "")
                 for (label, llm) in [("smart", self.assistant.makeSmartLLM()), ("fast", self.assistant.makeLLM())] {
                     guard let llm else { continue }
@@ -253,13 +342,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let (native, fallback) = TranslatePrompt.languages(setting: self.settings.translateTarget, preferred: Locale.preferredLanguages)
                 guard let llm = (args.contains("--smart") ? self.assistant.makeSmartLLM() : nil) ?? self.assistant.makeLLM() else { print("no model"); exit(1) }
                 let started = Date()
-                let raw = try? await llm.complete(system: TranslatePrompt.system(native: native, fallback: fallback),
-                                                  user: TranslatePrompt.user(text: text, context: context, app: "Preview"),
-                                                  schema: TranslatePrompt.schema, maxTokens: TranslatePrompt.isShort(text) ? 400 : 3000)
+                var problem = "no result"
+                var found: TranslationResult?
+                do { 
+                    let from = TranslatePrompt.source(of: text, context: context, likely: TranslatePrompt.likely(native: native, fallback: fallback, preferred: Locale.preferredLanguages), isWord: Translator.isWord)
+                    found = try await llm.translate(text, context: context, app: "Preview", from: from, to: from == native ? fallback : native, native: native, fallback: fallback)
+                }
+                catch { problem = error.localizedDescription }
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
-                if let t = raw.flatMap({ TranslatePrompt.parse($0, selection: text) }) {
+                if let t = found {
                     print("\(text) [\(t.source)→\(t.target), \(ms) ms]\n  = \(t.translation)\n  alt: \(t.alternatives.joined(separator: " | "))\n  syn: \(t.synonyms.joined(separator: " | "))\n  meaning: \(t.meaning)\n  example: \(t.example)")
-                } else { print("\(text): FAILED \(raw ?? "nil")") }
+                } else { print("\(text.prefix(40)): FAILED \(problem)") }
                 exit(0)
             }
         }
@@ -370,6 +463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let m = ReplyOptionsModel()
                 m.mail = mail
                 m.width = 520
+                m.locked = CommandLine.arguments.contains("locked")
                 m.appeared = true
                 m.name = mail ? "Petra Keller" : "Lena"
                 m.items = mail
@@ -551,7 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Link-Felder in anderen Apps, ohne dass die Nachrichten-Zentrale offen war.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(20))
-            guard let self else { return }
+            guard let self, self.settings.setupDone else { return }
             if self.settings.prepareReplies { self.inbox.controller.prepareInBackground() } else { self.inbox.controller.refresh() }
         }
         // Antworten auf neue Mails im Hintergrund vorbereiten (alle 3 Minuten nachsehen, je Mail nur einmal schreiben)
@@ -562,7 +656,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appointments = inbox.controller.appointments
         appointments.conversations = { [weak self] in self?.inbox.controller.allConversations ?? [] }
         meetingPrep.appointments = appointments
-        appointments.onNew = { [weak self] found in self?.meetingPrep.notifyAppointments(found) }
+        appointments.onNew = { [weak self] found in
+            Task { await Notifier.shared.appointments(found) }
+            self?.meetingPrep.notifyAppointments(found)
+        }
+        appointments.onPending = { open in Task { await Notifier.shared.appointments(open) } }
+        let notifier = Notifier.shared
+        notifier.onAdd = { [weak appointments] id in
+            appointments.flatMap { c in c.pending.first { $0.id == id }.map(c.add) } ?? false
+        }
+        notifier.onDismiss = { [weak appointments] id in
+            if let c = appointments, let a = c.items.first(where: { $0.id == id }) { c.dismiss(a) }
+        }
+        notifier.lastError = { [weak appointments] in appointments?.lastError }
+        notifier.onOpen = { [weak self] in self?.inbox.show() }
+        if !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) { notifier.start() }
         // Meeting-Assistentin (Chat mit sich selbst) nur in der einen echten Instanz
         if !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) { meetingPrep.start(); appointments.start() }
         assistant.chatPeek = { [weak self] screen, window in
@@ -573,16 +681,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         assistant.chatFailed = { [weak self] key in self?.inbox.controller.recentlyFailed(key) ?? false }
         // Chats: alle 5 s nachsehen, ob neue Nachrichten da sind, und Antworten schon vorab schreiben
         chatTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.inbox.controller.prepareChats() }
+            MainActor.assumeIsolated { if self?.settings.setupDone == true { self?.inbox.controller.prepareChats() } }
         }
+        assistant.writeNotes = { [weak self] notes, after, name in
+            guard let self else { return [] }
+            return try await self.inbox.controller.written(notes, after: after, name: name)
+        }
+        assistant.mailStyle = { [weak self] in self?.inbox.controller.mailStyle(for: $0) ?? [] }
         assistant.preparedReply = { [weak self] before, after in
             await self?.inbox.controller.preparedReply(before: before, after: after)
         }
         prepareTimer = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.inbox.controller.prepareInBackground() }
+            MainActor.assumeIsolated { if self?.settings.setupDone == true { self?.inbox.controller.prepareInBackground() } }
         }
 
         registerShortcuts()
+        if !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) {
+            dictation.names = { [weak self] in
+                // Teilnehmende von heute: diese Namen fallen am ehesten
+                (self?.meetingPrep.meetings(day: 0) ?? []).flatMap { m in m.attendees.map(\.name) }.filter { !$0.isEmpty && !$0.contains("@") }
+            }
+            dictationObserver = settings.$dictationKey.map { _ in () }.merge(with: settings.$dictationEnabled.map { _ in () }).sink { [weak self] in
+                DispatchQueue.main.async { self?.dictation.watchKey() }
+            }
+            recorder.startWatching()
+        }
 
         // Vervollständigen braucht kurze Reaktionszeit: eigener, schnellerer Takt. Nur in genau einer Instanz:
         // Diagnose- und Vorschauläufe (Argumente mit "--") schreiben nie mit, und eine zweite normale Instanz
@@ -609,8 +732,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        AppWindows.shared.reopen()
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        if !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) { recorder.autosave() }
         assistant.longMemory.saveNow()
+        connector?.stop()
+        MessageSources.DB.removeOwnCopies()
+    }
+
+    /// Alles, was Dateien, Kalender oder Nachrichten liest und dabei macOS-Dialoge auslösen kann. Beim ersten Start erst
+    /// nach der Einrichtung: vorher weiß niemand, wofür die Rechte sind.
+    private func startReading() {
+        guard !reading else { return }
+        reading = true
+        if settings.assistantUseMail { MailIndex.shared.warm() }
+        if settings.chatsEnabled { MessageSources.warmLinkSearch() }
+        indexer.start()
+        if settings.assistantEnabled { assistant.requestAccessIfNeeded() }
+        assistant.prepareOnDevice()
+        // Erkannte Termine melden: macOS fragt genau einmal
+        if settings.appointmentDetect, !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) {
+            Task { await Notifier.shared.requestAccess() }
+        }
+    }
+    private var reading = false
+    private var termSource: DispatchSourceSignal?
+
+    private func setConnector(_ on: Bool) {
+        connector?.stop()
+        connector = nil
+        guard on else { return }
+        let tools = connectorTools ?? ConnectorTools(inbox: inbox, memory: assistant.longMemory)
+        connectorTools = tools
+        connector = ConnectorServer { data in await tools.handle(data) }
+        connector?.start()
     }
 
     /// Schnellauswahl auf das gewählte Kürzel legen (altes Kürzel wird vorher freigegeben).
@@ -622,6 +781,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for tool in ShortcutTool.allCases {
             if tool == .translate, !settings.translateEnabled { continue }
             if tool == .rewrite, !settings.rewriteEnabled { continue }
+            if tool == .dictate, !settings.dictationEnabled { continue }
             guard let s = store.keys[tool] else { continue }
             if let hk = HotKey(keyCode: s.keyCode, modifiers: s.mods, id: tool.hotKeyID, action: { [weak self] in
                 MainActor.assumeIsolated { self?.runTool(tool) }
@@ -639,10 +799,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch tool {
         case .inbox: inbox.toggle()
         case .meetings: meetingsWindow.toggle()
+        case .notes: recorder.toggle()
+        case .dictate: dictation.toggle(); return
         case .picker: picker.toggle()
         case .translate: translator.trigger()
         case .rewrite: rewriter.trigger()
         }
+        dictation.shortcutPressed()
     }
 }
 
@@ -653,8 +816,7 @@ enum InstanceLock {
     nonisolated(unsafe) private static var fd: Int32 = -1
     static func acquire() -> Bool {
         if fd >= 0 { return true }
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("AttachBar")
+        let dir = AppSettings.supportDir
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = open(dir.appendingPathComponent("assistant.lock").path, O_CREAT | O_RDWR, 0o644)
         guard f >= 0 else { return true }   // ohne Sperrdatei lieber laufen als gar nicht

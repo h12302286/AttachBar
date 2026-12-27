@@ -20,6 +20,11 @@ public enum ChatMatch {
             guard let last = c.messages.last(where: { !$0.isFromMe && !ChatImages.isPlaceholder($0.text) }) else { return false }
             if let newest = c.messages.last(where: { !$0.isFromMe }), newest.id != last.id,
                !ChatImages.isPlaceholder(newest.text) { return false }
+            // Mit Erwähnung: das längste Stück ohne den Namen suchen
+            if let parts = last.screenParts {
+                guard let longest = parts.map(squash).max(by: { $0.count < $1.count }), longest.count >= 6 else { return false }
+                return visible.contains(String(longest.prefix(60)))
+            }
             let t = squash(last.text)
             // Very short messages ("ok", "👍") are on many screens: need at least a few letters
             guard t.count >= 6 else { return false }

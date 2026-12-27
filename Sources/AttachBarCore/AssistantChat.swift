@@ -66,6 +66,11 @@ public enum AssistantChat {
     Antworte nur mit JSON: {"reply":"…","actions":[…]}
     """
 
+    static let actionTypes = ["add_event", "add_todo", "done_todo", "remove_todo", "show_todos", "lookup", "unanswered", "drafts",
+                              "meetings", "prepare", "appointments"]
+
+    static let smallActions = ["add_event", "add_todo", "done_todo", "show_todos", "lookup", "unanswered", "meetings"]
+
     public static let schema: [String: Any] = [
         "type": "object",
         "properties": [
@@ -75,7 +80,7 @@ public enum AssistantChat {
                 "items": [
                     "type": "object",
                     "properties": [
-                        "type": ["type": "string"], "title": ["type": "string"], "date": ["type": "string"],
+                        "type": ["type": "string", "enum": actionTypes], "title": ["type": "string"], "date": ["type": "string"],
                         "start": ["type": "string"], "end": ["type": "string"], "location": ["type": "string"],
                         "items": ["type": "array", "items": ["type": "string"]],
                         "numbers": ["type": "array", "items": ["type": "integer"]],
@@ -123,8 +128,15 @@ public enum AssistantChat {
         df.timeZone = .current
         df.dateFormat = "yyyy-MM-dd HH:mm"
         func str(_ a: [String: Any], _ k: String) -> String { (a[k] as? String ?? "").trimmingCharacters(in: .whitespaces) }
+        // Das kleine Modell schreibt gern "Ort unbekannt" statt nichts
+        func place(_ s: String) -> String {
+            ["unbekannt", "unknown", "keine", "nicht angegeben", "leer", "n/a"].contains { s.lowercased().contains($0) } ? "" : s
+        }
         func nums(_ a: [String: Any]) -> [Int] { (a["numbers"] as? [Any] ?? []).compactMap { ($0 as? Int) ?? Int("\($0)") } }
-        let actions: [Action] = (obj["actions"] as? [[String: Any]] ?? []).compactMap { a in
+        // Modell auf dem Gerät: eine Aktion, flach in derselben Ebene
+        var list = obj["actions"] as? [[String: Any]] ?? []
+        if let one = obj["action"] as? String, one != "answer" { list = [obj.merging(["type": one]) { $1 }] }
+        let actions: [Action] = list.compactMap { a in
             switch str(a, "type") {
             case "add_event":
                 let date = str(a, "date"), st = str(a, "start").replacingOccurrences(of: ".", with: ":")
@@ -132,7 +144,7 @@ public enum AssistantChat {
                 var end = start.addingTimeInterval(3600)
                 let en = str(a, "end").replacingOccurrences(of: ".", with: ":")
                 if !en.isEmpty, let e = df.date(from: date + " " + en), e > start { end = e }
-                return .addEvent(title: Humanize.noDashes(str(a, "title")), start: start, end: end, location: str(a, "location"))
+                return .addEvent(title: Humanize.noDashes(str(a, "title")), start: start, end: end, location: place(str(a, "location")))
             case "add_todo":
                 let items = (a["items"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                 return items.isEmpty ? nil : .addTodo(items)
@@ -149,7 +161,8 @@ public enum AssistantChat {
             }
         }
         guard !reply.isEmpty || !actions.isEmpty else { return nil }
-        return Plan(reply: reply, actions: actions)
+        // Die App bestätigt selbst; "Kalender aktualisiert" vom kleinen Modell wäre doppelt oder falsch
+        return Plan(reply: obj["action"] != nil && !actions.isEmpty ? "" : reply, actions: actions)
     }
 
     /// Die angepinnte To-do-Liste.
