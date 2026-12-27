@@ -87,8 +87,15 @@ public struct MeetingBrief: Equatable, Sendable, Codable {
                                    "könnt", "welche", "welcher", "welches", "sollen", "sollte", "sollten", "werden", "wird", "wurde", "haben", "gibt", "noch", "bereits", "über",
                                    "nach", "oder", "eine", "einen", "einer", "nicht", "sind", "dich", "euch", "wann", "warum", "status", "discuss", "question", "about", "which",
                                    "should", "could", "would", "have", "with", "from", "that", "this", "will", "what", "when", "bereitstellen", "ausgewählt", "aktuelle", "aktueller"]
-        return Set(text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-            .filter { ($0.count >= 4 || $0.first?.isNumber == true) && !filler.contains($0) && !ContentQuery.stopwords.contains($0) }.map { String($0.prefix(6)) })
+        // Schritt für Schritt: In einem Ausdruck gab der Compiler auf langsameren Rechnern auf
+        var out: Set<String> = []
+        for part in text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+            let word = String(part)
+            let long: Bool = word.count >= 4 || word.first?.isNumber == true
+            guard long, !filler.contains(word), !ContentQuery.stopwords.contains(word) else { continue }
+            out.insert(String(word.prefix(6)))
+        }
+        return out
     }
 
     /// Als Text zum Kopieren (Notizen, Mail an sich selbst).

@@ -77,7 +77,11 @@ public enum Addressing {
         let mine = zip(recent, targets).filter { $0.1 == .me }.map(\.0)
         if !mine.isEmpty { return mine }
         if let last = targets.last, last == .other { return [] }
-        return Array(zip(recent, targets)).last { $0.1 == .everyone || ($0.1 == nil && $0.0.text.contains("?")) }.map { [$0.0] } ?? []
+        for (message, target) in zip(recent, targets).reversed() {
+            if target == .everyone { return [message] }
+            if target == nil, message.text.contains("?") { return [message] }
+        }
+        return []
     }
 
     /// Namen der anderen auf dem Bildschirm ("…, Received from Anna"): ab zwei verschiedenen ist es eine Gruppe.
