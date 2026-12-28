@@ -1,32 +1,37 @@
-<p align="center"><img src="docs/logo.png" width="128" alt="AttachBar logo: a paperclip holding a glowing bar"></p>
+<p align="center"><img src="docs/hero.png" width="100%" alt="AttachBar: answers your mails the way you write. Three finished replies in Outlook, Apple Mail and Gmail, in your own tone."></p>
+
+<p align="center">
+  <a href="https://github.com/h12302286/AttachBar/releases/latest"><b>Download for macOS</b></a> &nbsp;·&nbsp;
+  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#what-it-does">Features</a> &nbsp;·&nbsp;
+  <a href="#privacy">Privacy</a> &nbsp;·&nbsp;
+  <a href="#build-from-source">Build it yourself</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/h12302286/AttachBar/actions/workflows/ci.yml"><img src="https://github.com/h12302286/AttachBar/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/h12302286/AttachBar/releases/latest"><img src="https://img.shields.io/github/v/release/h12302286/AttachBar" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-blue" alt="macOS 14 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
 
 # AttachBar
 
-**Answers your mails the way you write.** Hit Reply in Outlook, Apple Mail or Gmail and three finished answers are
-there, in your own tone. Or type a few keywords and get the whole mail. It also completes your sentences in any app,
-finds the link you are about to look for, and gets you ready for your meetings.
-It lives in the menu bar, works in every app, and keeps your data on your Mac.
+Hit Reply and three finished answers are there, in your own tone. Or type a few keywords and get the whole mail.
+AttachBar lives in the menu bar, works in every app, and keeps your data on your Mac.
 
-[![CI](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml/badge.svg)](https://github.com/h12302286/AttachBar/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/h12302286/AttachBar)](https://github.com/h12302286/AttachBar/releases/latest)
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue)
+<p align="center"><img src="docs/demo.webp" width="100%" alt="Animation: click Reply, pick one of three finished answers, press Return. Then type a few keywords, press Option R and get the finished mail."></p>
 
-<p align="center">
-  <img src="docs/reply.png" width="49%" alt="Three replies in your tone, right above the input field">
-  <img src="docs/rewrite.png" width="49%" alt="Improve any selected text with ⌥R">
-</p>
-
-**Highlights**
-
-- **Mail comes first.** Full answers with greeting and sign-off, free times from your calendar, mails from keywords,
-  and a list of your own mails nobody has answered yet.
-- **Writes like you.** It learns from your own sent messages how you write with each person: language,
-  length, Du or Sie, greetings, emojis. Replies sound like you, not like a chatbot.
-- **Works everywhere.** Any text field in any app: Outlook, Mail, Gmail, Slack, Notion, the browser.
-- **Knows your context.** Your calendar, contacts, the chat that is open and what you just read, so a
-  suggested time is really free and an address is really the right one.
-- **Your data stays on your Mac.** Messages are read locally. With Apple Intelligence the writing happens on your
-  Mac too. With Gemini or Claude, only the text needed for one task goes to that provider, with your own key.
+<table>
+  <tr>
+    <td width="50%" valign="top"><b>✉️ Mail comes first</b><br>Full answers with greeting and sign-off, free times from your calendar, and a list of your own mails nobody has answered yet.</td>
+    <td width="50%" valign="top"><b>🗣️ Writes like you</b><br>It learns from your own sent messages: language, length, Du or Sie, greetings, emojis. Separately for each person.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>⌨️ Works everywhere</b><br>Completes, improves and translates text in any app: Outlook, Slack, Notion, the browser.</td>
+    <td valign="top"><b>🔒 Stays on your Mac</b><br>Messages are read locally. With Apple Intelligence the writing happens on your Mac too. With Gemini or Claude, only the text needed for one task goes to that provider, with your own key.</td>
+  </tr>
+</table>
 
 ## Install
 
@@ -55,10 +60,7 @@ curl -fsSL https://raw.githubusercontent.com/h12302286/AttachBar/main/scripts/in
 
 ### First launch: two minutes of setup
 
-<p align="center">
-  <img src="docs/setup-permissions.png" width="49%" alt="Setup: permissions with live status">
-  <img src="docs/setup-style.png" width="49%" alt="Setup: what AttachBar learned about your writing style">
-</p>
+<p align="center"><img src="docs/setup.webp" width="100%" alt="Setup: choose your AI, and see what AttachBar learned about your writing style"></p>
 
 AttachBar opens a short setup guide:
 
@@ -73,24 +75,6 @@ AttachBar opens a short setup guide:
 
 You can run the setup again any time from the menu bar icon → *Setup …*.
 
-### Windows
-
-While a window like Meetings or the Message Center is open, AttachBar has an icon in the Dock and shows up in ⌘ Tab.
-Switch to another app and these windows step aside; click the Dock icon to get them back as they were. You can turn
-this off in *Settings → General*.
-
-### The menu bar panel
-
-<p align="center">
-  <img src="docs/menu.png" width="40%" alt="Menu bar panel with status, pause and tool tiles">
-  <img src="docs/settings.png" width="58%" alt="Settings with a sidebar of categories">
-</p>
-
-Click the paperclip in the menu bar: status and the active AI model at a glance, **Pause** for everything,
-each tool as a tile you switch on or off with one click, and quick access to the Message Center and the
-quick picker. **Settings** are sorted into pages (General, AI model, Writing, Voice & meetings, Shortcuts, Knowledge, Memory,
-Connections, Files & images), with live permission status and your API key shown as saved or missing.
-
 ### Updating
 
 Download the new release (or run the one-liner again). Because releases are not signed with an Apple
@@ -98,7 +82,43 @@ Developer ID, macOS may ask you to turn Accessibility for AttachBar off and on a
 
 ## What it does
 
+| Shortcut | What happens |
+|---|---|
+| **⇥** | [Take the gray suggestion](#-complete-anything-in-any-app) while you type |
+| **⌥R** | [Turn keywords into a mail](#mails-from-keywords-right-in-outlook-apple-mail-and-gmail), or [improve selected text](#r-improve-anything-you-select) |
+| **⌥T** | [Translate](#t-translate-anything-you-select) selected text |
+| **⌥⌘M** | [Message Center](#m-message-center): mails waiting for you, and for others |
+| **⌥⌘K** | [Meetings](#k-meetings): what to know before you go in |
+| **⌃⌥N** | [Meeting notes](#n-meeting-notes-with-live-hints) with live hints |
+| **Hold right ⌘** | [Dictate](#hold-right--dictate-in-any-app) in any app |
+| **⌥ Space** | [Quick picker](#-space-quick-picker) for files and screenshots |
+
+### Mails from keywords, right in Outlook, Apple Mail and Gmail
+
+<p align="center"><img src="docs/keywords.webp" width="100%" alt="Keywords typed into a reply, and the finished mail AttachBar wrote from them"></p>
+
+Hit Reply, type a few keywords and press **⌥R** with nothing selected. AttachBar writes the finished mail from them.
+**Return** replaces your keywords with it.
+
+New mails also get a reply drafted in the background, so three answers are often ready before you hit Reply.
+
+### ⌥⌘M Message Center
+
+<p align="center"><img src="docs/inbox.webp" width="100%" alt="Message Center with mails waiting for a reply and three suggested answers"></p>
+
+All mails that are waiting for your reply, from Apple Mail and Outlook (Microsoft 365), in one window. For each one
+AttachBar suggests three replies **in the tone you use with that person**. Pick one, edit it, and send it with five
+seconds to undo, or save it as a draft and finish it in your mail app. Mails that ask nothing of you are folded away
+at the bottom.
+
+**Waiting for them.** Your own mails with a question nobody has answered after three days, with a friendly reminder ready:
+
+<p align="center"><img src="docs/followup.webp" width="100%" alt="A mail nobody answered for five days, with three friendly reminders"></p>
+
 ### ⇥ Complete anything, in any app
+
+<p align="center"><img src="docs/complete.webp" width="100%" alt="A gray suggestion after the cursor: I am free on Thursday, from 3 to 5 pm"></p>
+
 Pause while typing and the continuation appears in gray right after the cursor. **Tab** accepts all of it,
 **⌥→** takes one word, **esc** hides it. Enter is never intercepted, so it still sends your message.
 
@@ -111,41 +131,18 @@ Suggestions are grounded in what is actually going on:
 
 It stays quiet where it would get in the way: terminals, code in editors, password fields, finished sentences.
 
-### ⌥⌘M Message Center
+### ⌥R Improve anything you select
 
-![Message Center with conversations waiting for a reply](docs/message-center.png)
+<p align="center"><img src="docs/rewrite.webp" width="100%" alt="Improved text with highlighted changes and three alternatives"></p>
 
-All mails that are waiting for your reply, from Apple Mail and Outlook (Microsoft 365), in one window. For each one AttachBar suggests three replies **in the tone you use with that
-person**: greeting, sign-off, Du or Sie, length. Pick one, edit it, and send it with five seconds to undo,
-or save it as a draft and finish it in your mail app.
-
-- **Keywords.** Type "yes, but only from 3 pm, ask for the slides" and get the finished mail.
-- **Waiting for them.** Your own mails with a question nobody has answered after three days, with a friendly reminder ready.
-- **Just for your information.** Mails that ask nothing of you are folded away at the bottom.
-
-### Mails from keywords, right in Outlook, Apple Mail and Gmail
-
-Hit Reply, type a few keywords and press **⌥R** with nothing selected. AttachBar writes the finished mail from them,
-with nothing left out and nothing invented. **Return** replaces your keywords with it.
-
-### Optional: three replies right in WhatsApp and Messages
-
-This is **off by default**. Turn it on in *Settings → Writing → Chats*.
-
-<img src="docs/reply.png" width="520" alt="Reply card with three suggestions">
-
-Open a chat with an unanswered message and three replies appear above the input field, written with the whole
-conversation in mind and in your tone with that person. **↑↓** to choose, **Return**, **Tab** or **⌥1 to ⌥3**
-to insert, **esc** to dismiss. After esc the card stays closed in that chat for 20 minutes, even when new
-messages arrive; press **Tab** in the empty field to bring it back right away. You can drag the card anywhere; it remembers the spot (double-click resets it).
-
-### Replies that are ready before you start
-New mails get a reply drafted in the background. When you hit Reply in Outlook or Apple Mail, the draft is
-already there. Tab to take it.
+Select a sentence, a paragraph or a whole mail and press **⌥R**. You get a better worded version with spelling
+and grammar fixed, in the same language, tone and structure, with every changed word highlighted. **↑↓** to
+choose between the improved version, *only corrected* (your wording, just the mistakes fixed), a shorter one
+and one in another tone; **Return** or **Tab** replaces the selection, **esc** closes.
 
 ### ⌥T Translate anything you select
 
-<img src="docs/translate.png" width="460" alt="Translation card for a selected word">
+<p align="center"><img src="docs/translate.webp" width="100%" alt="Translation card for a selected word, with alternatives and synonyms"></p>
 
 Select a word or a paragraph in any app and press **⌥T**. A small card appears right at the selection: the best
 translation for this context (not word for word), alternatives with a different nuance, synonyms, a one-line
@@ -158,16 +155,10 @@ Click the languages at the top right of the card to translate from or into anoth
 With Apple Intelligence or *Local only*, Apple's own translator does this offline: the translation, plus the whole sentence
 for context when you select a single word (no alternatives or synonyms).
 
-### ⌥R Improve anything you select
-
-<img src="docs/rewrite.png" width="520" alt="Improved text with highlighted changes and alternatives">
-
-Select a sentence, a paragraph or a whole mail and press **⌥R**. You get a better worded version with spelling
-and grammar fixed, in the same language, tone and structure, with every changed word highlighted. **↑↓** to
-choose between the improved version, *only corrected* (your wording, just the mistakes fixed), a shorter one
-and one in another tone; **Return** or **Tab** replaces the selection, **esc** closes.
-
 ### Hold right ⌘ Dictate in any app
+
+<p align="center"><img src="docs/dictate.webp" width="100%" alt="Dictation bar below a text field with the finished text"></p>
+
 Hold the **right ⌘ key**, speak, let go: the text appears where your cursor is. Needs **macOS 26** or later.
 
 - **No limits and no audio in the cloud.** Apple's speech recognition turns speech into text on your Mac.
@@ -187,14 +178,10 @@ Pick the key in the menu bar panel, right on the **Dictate** tile (right ⌘, ri
 to start and stop. If you use right ⌘ for shortcuts, they keep working: pressing any other
 key cancels the dictation.
 
-### Links you were about to search for
-Type "Here is the link to the summer party:" in a chat or mail and AttachBar looks up the link in your own mails
-and chats and offers it. **Tab** inserts it. The card shows where it comes from, for example "From 12 mails". This
-search runs on your Mac.
-
-When you ask someone for a link, a file or a date, AttachBar first checks whether the answer is already on your Mac.
-
 ### ⌥⌘K Meetings
+
+<p align="center"><img src="docs/meetings.webp" width="100%" alt="Meetings window with a prepared brief: open points, topics and questions, each with its source"></p>
+
 Your next meetings in one window. For each one, AttachBar can prepare a short brief from your calendar, mails and
 chats: what it is about, the last status, open points and questions to ask, with the source next to it.
 
@@ -204,6 +191,9 @@ chats: what it is about, the last status, open points and questions to ask, with
   calendar*. Nothing is added without your OK.
 
 ### ⌃⌥N Meeting notes with live hints
+
+<p align="center"><img src="docs/notes.webp" width="100%" alt="Meeting summary with tasks and decisions, and the live card with a hint from your mails"></p>
+
 When a call starts, AttachBar asks if it should take notes. It writes down your microphone and the sound of the call,
 separately, so the notes know what you said and what the others said. Needs **macOS 26** or later.
 
@@ -218,17 +208,12 @@ separately, so the notes know what you said and what the others said. Needs **ma
 **Ask everyone first.** AttachBar never starts by itself. In many countries, including Germany (§ 201 StGB), recording
 a conversation without consent can be a crime.
 
-### WhatsApp assistant in your own chat (optional)
-Write "attachbar" to yourself in WhatsApp and connect it in the Meetings window. From then on you can write to your
-own chat from your phone: "put lunch with Jonas on Thursday at 12 in my calendar", "buy milk" (goes on a to-do
-list), or a question about your meetings, mails and chats. "rückgängig" removes the last event it added.
+### Links you were about to search for
+Type "Here is the link to the summer party:" in a chat or mail and AttachBar looks up the link in your own mails
+and chats and offers it. **Tab** inserts it. The card shows where it comes from, for example "From 12 mails". This
+search runs on your Mac.
 
-Good to know:
-
-- Its fixed messages and commands are in **German** for now.
-- Your Mac has to be awake with WhatsApp open, because the assistant runs there and not on a server.
-- It only writes to your own chat. Before each message it checks the title of the open chat, and it pauses if a
-  message does not arrive there.
+When you ask someone for a link, a file or a date, AttachBar first checks whether the answer is already on your Mac.
 
 ### ⌥ Space quick picker
 Your newest files, screenshots and downloads, one keystroke away in any app. Search for everything else.
@@ -247,6 +232,49 @@ you read. Each request sends only the few matching entries. Private windows and 
 Optional MCP server: your Claude app can list unanswered messages, read tone profiles and memory, and send
 replies you approve. It is off until you turn it on: while it is on, other programs on your Mac could use the same
 connection to read your chats.
+
+### The menu bar panel
+
+<p align="center"><img src="docs/menu.webp" width="100%" alt="Menu bar panel with one tile per tool, and the settings window"></p>
+
+Click the paperclip in the menu bar: status and the active AI model at a glance, **Pause** for everything, and each
+tool as a tile you switch on or off with one click. **Settings** are sorted into pages, with live permission status.
+
+While a window like Meetings or the Message Center is open, AttachBar has an icon in the Dock and shows up in ⌘ Tab.
+Switch to another app and these windows step aside; click the Dock icon to get them back as they were. You can turn
+this off in *Settings → General*.
+
+### Optional extras for WhatsApp and Messages
+
+Both are **off by default**.
+
+<details>
+<summary><b>Three replies right in WhatsApp and Messages</b></summary>
+<br>
+
+Turn it on in *Settings → Writing → Chats*. Open a chat with an unanswered message and three replies appear above the input field, written with the whole
+conversation in mind and in your tone with that person. **↑↓** to choose, **Return**, **Tab** or **⌥1 to ⌥3**
+to insert, **esc** to dismiss. After esc the card stays closed in that chat for 20 minutes, even when new
+messages arrive; press **Tab** in the empty field to bring it back right away. You can drag the card anywhere; it remembers the spot (double-click resets it).
+
+</details>
+
+<details>
+<summary><b>WhatsApp assistant in your own chat</b></summary>
+<br>
+
+Write "attachbar" to yourself in WhatsApp and connect it in the Meetings window. From then on you can write to your
+own chat from your phone: "put lunch with Jonas on Thursday at 12 in my calendar", "buy milk" (goes on a to-do
+list), or a question about your meetings, mails and chats. "rückgängig" removes the last event it added.
+
+Good to know:
+
+- Its fixed messages and commands are in **German** for now.
+- Your Mac has to be awake with WhatsApp open, because the assistant runs there and not on a server.
+- It only writes to your own chat. Before each message it checks the title of the open chat, and it pauses if a
+  message does not arrive there.
+
+</details>
 
 ## Build from source
 
@@ -297,7 +325,7 @@ tccutil reset Accessibility local.attachbar.AttachBar
 
 ## More setup (optional)
 
-1. **Language model.** Change it any time in Settings → Writing assistant → *Write with* (Apple Intelligence,
+1. **Language model.** Change it any time in Settings → AI model → *Write with* (Apple Intelligence,
    Gemini, Vertex AI, Claude or local only).
 2. **Outlook / Microsoft 365 (optional).** Register an app in Microsoft Entra (public client, redirect URI
    `http://localhost`, delegated permissions `User.Read`, `Mail.ReadWrite`, `Mail.Send`, `offline_access`) and paste its
