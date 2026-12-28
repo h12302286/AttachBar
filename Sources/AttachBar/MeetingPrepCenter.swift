@@ -783,9 +783,10 @@ struct MeetingPrepView: View {
         return Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { model.composing = false; model.openRecord = nil; model.selection = m.id } } label: {
             HStack(spacing: 12) {
                 VStack(spacing: 1) {
-                    Text(m.start.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
+                    // Wie im System eingestellt: 14:00 oder 2:00 PM
+                    Text(m.start.formatted(.dateTime.hour().minute()))
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 3)
                     Text("\(Int(m.end.timeIntervalSince(m.start) / 60)) min")
                         .font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
                 }
